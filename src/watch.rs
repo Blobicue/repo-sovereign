@@ -62,16 +62,16 @@ pub fn problems() -> Vec<&'static str> {
     let since_install = age(&format!("{ETC}/installed")).unwrap_or(0);
     let last_test = fs::read_to_string(format!("{STATE}/last-check")).unwrap_or_default();
     let disk = output(cmd("df", &["--output=pcent", DATA])).unwrap_or_default();
-    let ci = exists(&format!("{ETC}/ci.conf")) && output(cmd("systemctl", &["is-enabled", "ownforge-ci"])).is_ok();
+    let ci = exists(&format!("{ETC}/ci.conf")) && output(cmd("systemctl", &["is-enabled", "repo-sovereign-ci"])).is_ok();
     judge(&Seen {
         forgejo_down: !busy && !healthy(),
         https_down: output(cmd("systemctl", &["is-active", "caddy"])).is_err(),
-        backup_failed: failed("ownforge-backup"),
+        backup_failed: failed("repo-sovereign-backup"),
         backup_age: age(&format!("{STATE}/last-backup")).unwrap_or(since_install),
-        test_failed: failed("ownforge-check") || last_test.contains("FAILED"),
+        test_failed: failed("repo-sovereign-check") || last_test.contains("FAILED"),
         test_age: age(&format!("{STATE}/last-check")).unwrap_or(since_install),
         disk_percent: disk.lines().last().and_then(|l| l.trim().trim_end_matches('%').parse().ok()).unwrap_or(0),
-        checks_down: ci && output(cmd("systemctl", &["is-active", "ownforge-ci"])).is_err(),
+        checks_down: ci && output(cmd("systemctl", &["is-active", "repo-sovereign-ci"])).is_err(),
         checks_problem_age: if ci { current_problem().and(age(&format!("{STATE}/ci-problem"))) } else { None },
     })
 }
@@ -123,17 +123,17 @@ fn message(domain: &str, told: &[String], now: &[&str], hours: u64) -> Option<St
     if now.is_empty() {
         gone.then(|| format!("{domain}: all problems are solved."))
     } else if new || gone {
-        Some(format!("{domain}: {list}. Run: ownforge status"))
+        Some(format!("{domain}: {list}. Run: repo-sovereign status"))
     } else {
-        (hours >= 24).then(|| format!("{domain}: still a problem: {list}. Run: ownforge status"))
+        (hours >= 24).then(|| format!("{domain}: still a problem: {list}. Run: repo-sovereign status"))
     }
 }
 
 pub fn watch() -> Res<()> {
     let read = |n: &str| fs::read_to_string(format!("{ETC}/{n}")).ok().map(|t| t.trim().to_string());
-    let conf = Config::parse(&read("ownforge.conf").ok_or("ownforge is not installed")?)?;
+    let conf = Config::parse(&read("repo-sovereign.conf").ok_or("repo-sovereign is not installed")?)?;
     if let Err(e) = backup::recover() {
-        eprintln!("ownforge: {e}");
+        eprintln!("repo-sovereign: {e}");
     }
     let mut now = problems();
     if now.contains(&"Forgejo is not running") {
@@ -157,7 +157,7 @@ pub fn watch() -> Res<()> {
 }
 
 pub fn setup(alert_file: Option<String>, heartbeat_file: Option<String>) -> Res<()> {
-    let conf = fs::read_to_string(format!("{ETC}/ownforge.conf")).map_err(|_| "run ownforge install first")?;
+    let conf = fs::read_to_string(format!("{ETC}/repo-sovereign.conf")).map_err(|_| "run repo-sovereign install first")?;
     let domain = Config::parse(&conf)?.domain;
     let from = |f: String| fs::read_to_string(&f).map(|t| t.trim().to_string()).map_err(|e| format!("could not read {f}: {e}"));
     let (alert, heartbeat) = if alert_file.is_some() || heartbeat_file.is_some() {
@@ -192,7 +192,7 @@ pub fn setup(alert_file: Option<String>, heartbeat_file: Option<String>) -> Res<
             write_file(&path, 0o600, url)?;
         }
     }
-    run(cmd("systemctl", &["enable", "-q", "--now", "ownforge-watch.timer"]))?;
+    run(cmd("systemctl", &["enable", "-q", "--now", "repo-sovereign-watch.timer"]))?;
     println!("Alerts are on. Messages name {domain} and the kind of problem, nothing else.");
     Ok(())
 }

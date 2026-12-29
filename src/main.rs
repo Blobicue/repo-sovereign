@@ -1,4 +1,4 @@
-//! ownforge: set up your own code host on one Linux server, with backups that are tested.
+//! repo-sovereign: set up your own code host on one Linux server, with backups that are tested.
 
 mod agent;
 mod backup;
@@ -17,46 +17,46 @@ mod watch;
 use util::Res;
 
 pub const DATA: &str = "/var/lib/forgejo";
-pub const ETC: &str = "/etc/ownforge";
-pub const STATE: &str = "/var/lib/ownforge";
-pub const MARK: &str = "# Managed by ownforge";
+pub const ETC: &str = "/etc/repo-sovereign";
+pub const STATE: &str = "/var/lib/repo-sovereign";
+pub const MARK: &str = "# Managed by repo-sovereign";
 
-const HELP: &str = "ownforge: set up your own code host on one Linux server
+const HELP: &str = "repo-sovereign: set up your own code host on one Linux server
 
 Run as root on a fresh Ubuntu or Debian server.
 
-  ownforge install --domain NAME --admin USER --admin-email EMAIL --backup-repo REPO
-                   [--backup-env FILE] [--local-certs]
+  repo-sovereign install --domain NAME --admin USER --admin-email EMAIL --backup-repo REPO
+                         [--backup-env FILE] [--local-certs]
       Set up Forgejo, HTTPS and a nightly encrypted backup.
 
-  ownforge restore --backup-repo REPO --password-file FILE [--backup-env FILE]
+  repo-sovereign restore --backup-repo REPO --password-file FILE [--backup-env FILE]
       Rebuild the whole server from its latest backup, on a fresh server.
 
-  ownforge backup     Back up now
-  ownforge check      Prove that the latest backup can be restored
-  ownforge status     Show what is running, the last backup and any problems
-  ownforge upgrade    Move to the versions this ownforge knows. Backs up first; undoes itself on failure
-  ownforge alerts-setup [--alert-url-file FILE] [--heartbeat-url-file FILE]
+  repo-sovereign backup     Back up now
+  repo-sovereign check      Prove that the latest backup can be restored
+  repo-sovereign status     Show what is running, the last backup and any problems
+  repo-sovereign upgrade    Move to the versions this repo-sovereign knows. Backs up first; undoes itself on failure
+  repo-sovereign alerts-setup [--alert-url-file FILE] [--heartbeat-url-file FILE]
       Get a message when something is wrong. Asks for the addresses if they are not given.
 
-  ownforge import-github --from OWNER[/REPO] --to USER [--token-file FILE] [--keep-public] [--list]
+  repo-sovereign import-github --from OWNER[/REPO] --to USER [--token-file FILE] [--keep-public] [--list]
       Copy repositories from GitHub with their issues, pull requests and releases, and check
       the copies. USER here will own them. Copies are private unless --keep-public is given.
       --client-id ID signs in through your own GitHub App.
       --list only shows what would be copied. Running it again skips what is already here.
 
-  ownforge agent-setup --repos OWNER/REPO[,OWNER/REPO] [--name agent] [--read-only]
+  repo-sovereign agent-setup --repos OWNER/REPO[,OWNER/REPO] [--name agent] [--read-only]
       Make an account for a coding agent that reaches only these repositories and cannot change
       their default branch, and show how to connect it. --repos is always the full list.
-  ownforge agent-remove [--name agent]    End an agent's access
+  repo-sovereign agent-remove [--name agent]    End an agent's access
 
 Checks (CI) on a fresh Ubicloud machine per job, deleted afterwards:
 
-  ownforge ci-setup [--project ID] [--token-file FILE] [--location eu-central-h1]
-                    [--size standard-2] [--label ubuntu-latest] [--max-machines 2]
-                    [--max-minutes-per-day 600] [--job-minutes 60]
+  repo-sovereign ci-setup [--project ID] [--token-file FILE] [--location eu-central-h1]
+                          [--size standard-2] [--label ubuntu-latest] [--max-machines 2]
+                          [--max-minutes-per-day 600] [--job-minutes 60]
       Asks for the project and token if they are not given.
-  ownforge ci-stop    Stop starting machines, and delete the ones that are running
+  repo-sovereign ci-stop    Stop starting machines, and delete the ones that are running
 
 REPO is a restic repository, such as s3:https://HOST/BUCKET. Storage keys go in the
 --backup-env file as NAME=value lines. --local-certs is for testing without a real domain.";
@@ -97,7 +97,7 @@ fn go(args: &[String]) -> Res<()> {
     let rest = &args[1..];
     match command.as_str() {
         "help" | "--help" | "-h" => println!("{HELP}"),
-        "version" | "--version" | "-V" => println!("ownforge {}", env!("CARGO_PKG_VERSION")),
+        "version" | "--version" | "-V" => println!("repo-sovereign {}", env!("CARGO_PKG_VERSION")),
         "install" => {
             let o = options(
                 rest,
@@ -188,7 +188,7 @@ fn go(args: &[String]) -> Res<()> {
                 _ => backup::status()?,
             }
         }
-        other => return Err(format!("unknown command: {other}. Try: ownforge help")),
+        other => return Err(format!("unknown command: {other}. Try: repo-sovereign help")),
     }
     Ok(())
 }
@@ -196,7 +196,7 @@ fn go(args: &[String]) -> Res<()> {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Err(e) = go(&args) {
-        eprintln!("ownforge: {e}");
+        eprintln!("repo-sovereign: {e}");
         std::process::exit(1);
     }
 }

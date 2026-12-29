@@ -38,7 +38,7 @@ fn email(name: &str, domain: &str) -> String {
 }
 
 fn domain() -> Res<String> {
-    let t = fs::read_to_string(format!("{ETC}/ownforge.conf")).map_err(|_| "run ownforge install first")?;
+    let t = fs::read_to_string(format!("{ETC}/repo-sovereign.conf")).map_err(|_| "run repo-sovereign install first")?;
     Ok(Config::parse(&t)?.domain)
 }
 
@@ -50,7 +50,7 @@ fn exists_here(name: &str, domain: &str) -> Res<bool> {
     } else if row == email(name, domain) {
         Ok(true)
     } else {
-        Err(format!("{name} is an account that ownforge did not make. Choose another --name"))
+        Err(format!("{name} is an account that repo-sovereign did not make. Choose another --name"))
     }
 }
 
@@ -275,7 +275,7 @@ fn instructions(name: &str, domain: &str, token: &str, targets: &[Target], read_
          3. Print the settings for your agent. Replace CLIENT with its name, from {CLIENTS}\n\n   \
             Linux, macOS:  {unix}{rest} ~/.repo-gate-mcp/{file}\n\n   \
             PowerShell:    {windows}{rest} $HOME/.repo-gate-mcp/{file}\n\n\
-         To change the repositories, run agent-setup again with the full list. To end access: ownforge agent-remove --name {name}\n"
+         To change the repositories, run agent-setup again with the full list. To end access: repo-sovereign agent-remove --name {name}\n"
     )
 }
 

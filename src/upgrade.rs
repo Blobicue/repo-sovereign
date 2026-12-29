@@ -1,11 +1,11 @@
-//! Moving to the versions this ownforge was built for, and back again if that goes wrong.
+//! Moving to the versions this repo-sovereign was built for, and back again if that goes wrong.
 
 use crate::install::{self, forgejo_version, wait_for_start, BIN, FORGEJO};
 use crate::util::*;
 use crate::{backup, DATA, ETC, STATE};
 use std::fs;
 
-const OWN: &str = "/usr/local/bin/ownforge";
+const OWN: &str = "/usr/local/bin/repo-sovereign";
 
 fn numbers(v: &str) -> Res<Vec<u64>> {
     v.split('.').map(|p| p.parse().map_err(|_| format!("'{v}' is not a version"))).collect()
@@ -42,31 +42,31 @@ fn put_back(dir: &str) -> Res<()> {
 }
 
 fn refresh_checks() -> Res<()> {
-    if output(cmd("systemctl", &["is-active", "ownforge-ci"])).is_ok() {
-        systemctl(&["restart", "ownforge-ci"])?;
+    if output(cmd("systemctl", &["is-active", "repo-sovereign-ci"])).is_ok() {
+        systemctl(&["restart", "repo-sovereign-ci"])?;
     }
     Ok(())
 }
 
 pub fn start() -> Res<()> {
-    in_service("ownforge-upgrade", &["upgrade-now"]).map_err(|_| "the upgrade did not succeed; the reason is above".into())
+    in_service("repo-sovereign-upgrade", &["upgrade-now"]).map_err(|_| "the upgrade did not succeed; the reason is above".into())
 }
 
 pub fn upgrade() -> Res<()> {
     if !exists(&format!("{ETC}/installed")) {
-        return Err("ownforge is not installed here".into());
+        return Err("repo-sovereign is not installed here".into());
     }
     let old = forgejo_version()?;
     let (from, to) = (numbers(&old)?, numbers(FORGEJO)?);
     if from > to {
-        return Err(format!("Forgejo {old} is newer than the {FORGEJO} this ownforge knows. Get a newer ownforge"));
+        return Err(format!("Forgejo {old} is newer than the {FORGEJO} this repo-sovereign knows. Get a newer repo-sovereign"));
     }
     let _lock = backup::lock()?;
     if from == to {
         install::copy_self()?;
         install::write_units()?;
         refresh_checks()?;
-        println!("Forgejo {old} is already current. ownforge is now {}.", env!("CARGO_PKG_VERSION"));
+        println!("Forgejo {old} is already current. repo-sovereign is now {}.", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
 

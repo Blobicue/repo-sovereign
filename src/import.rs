@@ -13,7 +13,7 @@ use std::fs;
 use std::io::{stdin, IsTerminal};
 
 const GITHUB: &str = "https://api.github.com";
-const UNIT: &str = "ownforge-import";
+const UNIT: &str = "repo-sovereign-import";
 const MAX_PAGES: usize = 1000;
 
 fn token_path() -> String {
@@ -143,14 +143,14 @@ impl GitHub {
 
     /// Branches and tags with what they point at. An absent wiki gives an error.
     fn refs(&self, url: &str) -> Res<BTreeSet<String>> {
-        const HELPER: &str = "credential.helper=!f() { echo username=x-access-token; echo \"password=$OWNFORGE_GITHUB\"; }; f";
+        const HELPER: &str = "credential.helper=!f() { echo username=x-access-token; echo \"password=$REPO_SOVEREIGN_GITHUB\"; }; f";
         let mut args = vec!["git", "-c", "credential.helper="];
         if !self.0.is_empty() {
             args.extend(["-c", HELPER]);
         }
         args.extend(["ls-remote", "--refs", "--heads", "--tags", url]);
         let mut c = as_git(&args);
-        c.env("OWNFORGE_GITHUB", &self.0).env("GIT_TERMINAL_PROMPT", "0");
+        c.env("REPO_SOVEREIGN_GITHUB", &self.0).env("GIT_TERMINAL_PROMPT", "0");
         Ok(ref_lines(&output(c)?))
     }
 }
@@ -366,7 +366,7 @@ fn ask_token(file: Option<String>, client: Option<String>) -> Res<String> {
 pub fn start(from: &str, to: Option<String>, token_file: Option<String>, client: Option<String>, list_only: bool, public: bool) -> Res<()> {
     source(from)?;
     if !list_only && !exists(&format!("{ETC}/installed")) {
-        return Err("run ownforge install first".into());
+        return Err("run repo-sovereign install first".into());
     }
     let user = match (&to, list_only) {
         (Some(u), false) => find_user(u)?,
@@ -434,7 +434,7 @@ pub fn import_now(from: &str, to: &str, public: bool) -> Res<()> {
         println!("{}", if public { "Repositories that are public on GitHub are public here too." } else { "All copies are private. Change that in a repository's settings." });
         println!("Actions are off in the copies. Read a repository's workflows before turning them on.");
         println!("Not copied: secrets, webhooks, deploy keys, branch protection, discussions, projects, packages.");
-        println!("Keep the originals until you have looked at the copies. To back up now: ownforge backup");
+        println!("Keep the originals until you have looked at the copies. To back up now: repo-sovereign backup");
     }
     if failed.is_empty() { Ok(()) } else { Err("some repositories had problems".into()) }
 }

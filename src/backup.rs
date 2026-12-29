@@ -8,7 +8,7 @@ use std::fs::{self, File};
 use std::process::Command;
 
 fn load() -> Res<Config> {
-    let p = format!("{ETC}/ownforge.conf");
+    let p = format!("{ETC}/repo-sovereign.conf");
     Config::parse(&fs::read_to_string(&p).map_err(|e| format!("could not read {p}: {e}"))?)
 }
 
@@ -22,8 +22,8 @@ fn restic(repo: &str, args: &[&str]) -> Res<Command> {
 
 /// Only one backup or check at a time. The lock ends with the process.
 pub fn lock() -> Res<File> {
-    let f = File::create("/run/ownforge.lock").map_err(|e| format!("could not lock: {e}"))?;
-    f.try_lock().map_err(|_| "another ownforge task is running".to_string())?;
+    let f = File::create("/run/repo-sovereign.lock").map_err(|e| format!("could not lock: {e}"))?;
+    f.try_lock().map_err(|_| "another repo-sovereign task is running".to_string())?;
     Ok(f)
 }
 
@@ -32,7 +32,7 @@ pub fn wait_for_lock() -> Res<File> {
     for i in 0..3 * 3600 / 2 {
         match lock() {
             Ok(f) => return Ok(f),
-            Err(_) if i == 0 => println!("Waiting for another ownforge task to finish."),
+            Err(_) if i == 0 => println!("Waiting for another repo-sovereign task to finish."),
             Err(_) => {}
         }
         std::thread::sleep(std::time::Duration::from_secs(2));
@@ -58,7 +58,7 @@ impl Drop for Restart {
         if self.0 {
             match run(cmd("systemctl", &["start", "forgejo"])) {
                 Ok(()) => drop(fs::remove_file(stopped_mark())),
-                Err(e) => eprintln!("ownforge: Forgejo was not started again: {e}"),
+                Err(e) => eprintln!("repo-sovereign: Forgejo was not started again: {e}"),
             }
         }
     }
@@ -100,15 +100,15 @@ pub fn backup_now(restart: bool) -> Res<()> {
         let _restart = Restart(was_running);
         run(cmd("systemctl", &["stop", "forgejo"]))?;
         run(restic(&c.backup_repo, &[
-            "backup", "--tag", "ownforge", "--exclude", &format!("{DATA}/data/tmp"),
-            DATA, "/etc/forgejo", &format!("{ETC}/ownforge.conf"),
+            "backup", "--tag", "repo-sovereign", "--exclude", &format!("{DATA}/data/tmp"),
+            DATA, "/etc/forgejo", &format!("{ETC}/repo-sovereign.conf"),
         ])?)?;
     }
     if was_running {
         wait_healthy()?;
     }
     run(restic(&c.backup_repo, &[
-        "forget", "--tag", "ownforge", "--group-by", "tags", "--keep-last", "7", "--keep-daily", "7",
+        "forget", "--tag", "repo-sovereign", "--group-by", "tags", "--keep-last", "7", "--keep-daily", "7",
         "--keep-weekly", "5", "--keep-monthly", "12", "--prune",
     ])?)?;
     write_file(&format!("{STATE}/last-backup"), 0o600, "")?;
@@ -121,7 +121,7 @@ pub fn fetch_latest(to: &str) -> Res<()> {
 }
 
 pub fn fetch(repo: &str, to: &str) -> Res<()> {
-    run(restic(repo, &["restore", "latest", "--tag", "ownforge", "--target", to])?)
+    run(restic(repo, &["restore", "latest", "--tag", "repo-sovereign", "--target", to])?)
 }
 
 /// Restore the latest backup beside the live server and start Forgejo from it.
@@ -196,7 +196,7 @@ pub fn status() -> Res<()> {
     let caddy = output(cmd("systemctl", &["is-active", "caddy"])).is_ok();
     println!("HTTPS:        {}", if caddy { "running" } else { "NOT RUNNING" });
     println!("Backups in:   {}", c.backup_repo);
-    match output(restic(&c.backup_repo, &["snapshots", "--tag", "ownforge", "--group-by", "tags", "--latest", "1", "--compact"])?) {
+    match output(restic(&c.backup_repo, &["snapshots", "--tag", "repo-sovereign", "--group-by", "tags", "--latest", "1", "--compact"])?) {
         Ok(t) => println!("Last backup:\n{t}"),
         Err(e) => println!("Last backup:  UNKNOWN: {e}"),
     }
@@ -204,7 +204,7 @@ pub fn status() -> Res<()> {
     print!("Last test:    {last}");
     crate::ci::status();
     let alerts = exists(&format!("{ETC}/alert-url")) || exists(&format!("{ETC}/heartbeat-url"));
-    println!("Alerts:       {}", if alerts { "on" } else { "NOT SET UP. Run: ownforge alerts-setup" });
+    println!("Alerts:       {}", if alerts { "on" } else { "NOT SET UP. Run: repo-sovereign alerts-setup" });
     let problems = crate::watch::problems();
     println!("Problems:     {}", if problems.is_empty() { "none".into() } else { problems.join("\n              ") });
     Ok(())

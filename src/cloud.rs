@@ -22,7 +22,7 @@ pub fn request(method: &str, url: &str, auth: &str, body: Option<&Json>) -> Res<
 /// The same with a time limit in seconds. An empty `auth` sends none.
 pub fn request_within(seconds: u64, method: &str, url: &str, auth: &str, body: Option<&Json>) -> Res<Option<Json>> {
     let quote = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n");
-    let mut conf = String::from("header = \"User-Agent: ownforge\"\nheader = \"Accept: application/json\"\n");
+    let mut conf = String::from("header = \"User-Agent: repo-sovereign\"\nheader = \"Accept: application/json\"\n");
     if !auth.is_empty() {
         conf += &format!("header = \"Authorization: {}\"\n", quote(auth));
     }

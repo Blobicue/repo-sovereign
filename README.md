@@ -1,10 +1,10 @@
-# ownforge
+# repo-sovereign
 
-Set up your own code host on one Linux server, with HTTPS and backups that are tested.
+Your code, on a server you control. Set up your own code host on one Linux server, with HTTPS and backups that are tested.
 
-ownforge installs [Forgejo](https://forgejo.org), a free code host with repositories, issues, pull requests, releases and packages. It then does the part that is easy to put off: an encrypted backup every night, and a weekly test that restores the latest one and starts Forgejo from it.
+repo-sovereign installs [Forgejo](https://forgejo.org), a free code host with repositories, issues, pull requests, releases and packages. It then does the part that is easy to put off: an encrypted backup every night, and a weekly test that restores the latest one and starts Forgejo from it.
 
-> **Early version.** Installing, backing up, restoring and running checks work in tests on local virtual machines. Checks also work on the real Ubicloud, in a short test. Agent access is [planned](docs/design.md). Don't make it the only copy of your code yet.
+> **Early version.** Installing, backing up, restoring and running checks work in tests on local virtual machines. Checks also work on the real Ubicloud, in a short test. See [what has been tested](#what-has-been-tested) and [what is planned](docs/design.md). Don't make it the only copy of your code yet.
 
 ## What you need
 
@@ -32,20 +32,20 @@ AWS_SECRET_ACCESS_KEY=...
 Then, as root:
 
 ```bash
-./ownforge install --domain git.example.com --admin yourname --admin-email you@example.com \
+./repo-sovereign install --domain git.example.com --admin yourname --admin-email you@example.com \
   --backup-repo s3:https://s3.example.com/your-bucket --backup-env backup.env
 ```
 
 It prints your address and a one-time password. If something fails, fix it and run the same command again.
 
-**Copy `/etc/ownforge/backup-password` somewhere safe, off the server.** Without it, nobody can open the backups, including you.
+**Copy `/etc/repo-sovereign/backup-password` somewhere safe, off the server.** Without it, nobody can open the backups, including you.
 
 ## Restore
 
 On a fresh server, with the password file you saved:
 
 ```bash
-./ownforge restore --backup-repo s3:https://s3.example.com/your-bucket \
+./repo-sovereign restore --backup-repo s3:https://s3.example.com/your-bucket \
   --backup-env backup.env --password-file backup-password
 ```
 
@@ -53,16 +53,16 @@ Then point your domain at the new server. The server's SSH host key will be new,
 
 ## Checks (CI)
 
-ownforge can start a fresh Ubicloud machine for each waiting job and delete it when the job is over.
+repo-sovereign can start a fresh Ubicloud machine for each waiting job and delete it when the job is over.
 
 1. In [Ubicloud](https://console.ubicloud.com), create a project **used for nothing else**, because machines in one project can reach each other. Add a payment method, and lower the spending cutoff, which may start at $1,000.
 2. On the server, run this as root. It shows you where to create an access token, asks for it without showing it, and checks it before changing anything:
 
 ```bash
-ownforge ci-setup
+repo-sovereign ci-setup
 ```
 
-A new Ubicloud token can do anything in its project, so restrict it on its own page afterwards. ownforge looks up, creates and deletes machines, which should need only `Vm:view`, `Vm:create` and `Vm:delete`. That list comes from Ubicloud's source code and has not been tried yet.
+A new Ubicloud token can do anything in its project, so restrict it on its own page afterwards. repo-sovereign looks up, creates and deletes machines, which should need only `Vm:view`, `Vm:create` and `Vm:delete`. That list comes from Ubicloud's source code and has not been tried yet.
 
 To replace a token, run `ci-setup` again. For scripts, use `--project` and `--token-file`.
 
@@ -77,35 +77,35 @@ Workflows go in `.forgejo/workflows/` and look like GitHub's, with `runs-on: ubu
 | `--location` | `eu-central-h1` | Ubicloud region |
 | `--label` | `ubuntu-latest` | The `runs-on` name to answer to |
 
-A running machine counts as its full `--job-minutes` until it ends, so the daily limit is not passed. `ownforge ci-stop` turns checks off and deletes the machines that are running.
+A running machine counts as its full `--job-minutes` until it ends, so the daily limit is not passed. `repo-sovereign ci-stop` turns checks off and deletes the machines that are running.
 
 Limits to know about:
 
 - Jobs run on Ubuntu 24.04, directly on the machine. There are no Windows or macOS machines.
 - If the server itself is down, nothing deletes the machines that are running. The spending cutoff in Ubicloud is your safety net.
-- After a restore, run `ci-setup` again, and delete any old `of-` machines in Ubicloud. The cloud token is not part of the backup.
+- After a restore, run `ci-setup` again, and delete any old `rs-` machines in Ubicloud. The cloud token is not part of the backup.
 
 ## Other commands
 
 | Command | What it does |
 |---|---|
-| `ownforge status` | Shows what is running, the last backup, the last test and any problems |
-| `ownforge backup` | Backs up now |
-| `ownforge check` | Proves that the latest backup can be restored |
-| `ownforge alerts-setup` | Sends you a message when something is wrong |
-| `ownforge upgrade` | Moves to newer versions |
+| `repo-sovereign status` | Shows what is running, the last backup, the last test and any problems |
+| `repo-sovereign backup` | Backs up now |
+| `repo-sovereign check` | Proves that the latest backup can be restored |
+| `repo-sovereign alerts-setup` | Sends you a message when something is wrong |
+| `repo-sovereign upgrade` | Moves to newer versions |
 
 Forgejo is stopped during a backup, so that the database and repositories match. The first backup takes longest.
 
 ## Import from GitHub
 
 ```sh
-sudo ownforge import-github --from OWNER --to USER          # everything OWNER has, except forks
-sudo ownforge import-github --from OWNER/REPO --to USER     # one repository
-sudo ownforge import-github --from OWNER --list             # only show what would be copied
+sudo repo-sovereign import-github --from OWNER --to USER          # everything OWNER has, except forks
+sudo repo-sovereign import-github --from OWNER/REPO --to USER     # one repository
+sudo repo-sovereign import-github --from OWNER --list             # only show what would be copied
 ```
 
-`USER` is the account on your forge that will own the copies. It asks for a GitHub token, which private repositories need. A read-only token is enough; the prompt says how to make one. ownforge only reads from GitHub.
+`USER` is the account on your forge that will own the copies. It asks for a GitHub token, which private repositories need. A read-only token is enough; the prompt says how to make one. repo-sovereign only reads from GitHub.
 
 - Copied: code, branches, tags, wiki, issues, pull requests, comments, labels, milestones, and releases with their files.
 - Not copied: secrets, webhooks, deploy keys, branch protection, discussions, projects and packages.
@@ -120,7 +120,7 @@ It is a one-time copy. Later changes on GitHub do not follow.
 ## Coding agents
 
 ```sh
-sudo ownforge agent-setup --repos OWNER/REPO,OWNER/REPO
+sudo repo-sovereign agent-setup --repos OWNER/REPO,OWNER/REPO
 ```
 
 This makes an account named `agent` that can reach only these repositories, and shows how to connect your agent to it with [repo-gate-mcp](https://github.com/Blobicue/repo-gate-mcp). The agent works on its own branches and opens pull requests. You merge them.
@@ -128,16 +128,16 @@ This makes an account named `agent` that can reach only these repositories, and 
 Forgejo itself enforces the limits, so they hold even if the agent uses its token in another way:
 
 - It sees no other repository, not even a public one, and cannot make or fork any.
-- It cannot push to the default branch, merge into it or delete it. If that branch has no protection yet, ownforge adds a rule that lets you and your collaborators go on as before.
-- Afterwards ownforge signs in as the agent and checks this. If something is not right, the agent gets no access.
+- It cannot push to the default branch, merge into it or delete it. If that branch has no protection yet, repo-sovereign adds a rule that lets you and your collaborators go on as before.
+- Afterwards repo-sovereign signs in as the agent and checks this. If something is not right, the agent gets no access.
 
 What it can do: change every branch that is not protected, and make tags. **If Actions are on, it can also change a workflow on its own branch and so read that repository's Actions secrets.** Keep valuable secrets out of repositories that an agent can write to.
 
-`--read-only` lets it only read. `--name` makes a second agent. Run it again with the full list to change the repositories; this also replaces the token. `sudo ownforge agent-remove` ends all access at once.
+`--read-only` lets it only read. `--name` makes a second agent. Run it again with the full list to change the repositories; this also replaces the token. `sudo repo-sovereign agent-remove` ends all access at once.
 
 ## Alerts
 
-`sudo ownforge alerts-setup` asks for two addresses. Both are optional, but use both if you can:
+`sudo repo-sovereign alerts-setup` asks for two addresses. Both are optional, but use both if you can:
 
 - **Alerts:** an [ntfy](https://ntfy.sh) topic, or a Discord or Slack webhook. You get a message when Forgejo or HTTPS is down, a backup or its test fails or is overdue, the disk is almost full, or machines for checks cannot start. You also hear when it is solved, and once a day while it is not.
 - **Heartbeat:** an address from a service such as [healthchecks.io](https://healthchecks.io), called every 10 minutes while all is well. That service warns you when the calls stop. It is the only one of the two that works when the whole server is gone.
@@ -146,22 +146,22 @@ Messages contain your domain and the kind of problem, never repository names or 
 
 ## Upgrades
 
-Get the newer ownforge, then run it on the server:
+Get the newer repo-sovereign, then run it on the server:
 
 ```sh
-sudo ./ownforge upgrade
+sudo ./repo-sovereign upgrade
 ```
 
 It makes a backup and tests it before changing anything. If the new Forgejo does not start, the old version and its data come back by themselves. Your forge is offline for part of the upgrade. A lost connection does not stop it.
 
-Each ownforge release installs one exact Forgejo version, so security fixes reach you only through a new ownforge release. ownforge does not tell you about new releases yet. Updates for Ubuntu or Debian itself, and for Caddy, come from your system.
+Each repo-sovereign release installs one exact Forgejo version, so security fixes reach you only through a new repo-sovereign release. repo-sovereign does not tell you about new releases yet. Updates for Ubuntu or Debian itself, and for Caddy, come from your system.
 
 ## Safe defaults
 
 - Forgejo listens only on the server itself; Caddy provides HTTPS.
 - Nobody can sign up. You create accounts.
 - Email addresses are hidden by default, and avatars are not fetched from other sites.
-- The Forgejo download must match a checksum built into ownforge.
+- The Forgejo download must match a checksum built into repo-sovereign.
 - Backups are encrypted before they leave the server. The last 7 are kept, plus 7 daily, 5 weekly and 12 monthly.
 
 ## What has been tested

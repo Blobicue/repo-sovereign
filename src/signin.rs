@@ -7,7 +7,7 @@ use crate::json::Json;
 use crate::util::Res;
 use std::time::Duration;
 
-/// ownforge's own GitHub App. Both values are public. Empty until the app is registered.
+/// repo-sovereign's own GitHub App. Both values are public. Empty until the app is registered.
 const CLIENT_ID: &str = "";
 const APP: &str = "";
 
@@ -16,7 +16,7 @@ const TOKEN_URL: &str = "https://github.com/login/oauth/access_token";
 /// Always this address, never one from an answer, because the user is told to trust it.
 const PAGE: &str = "https://github.com/login/device";
 
-/// The app to use: the given one, or ownforge's own if there is one.
+/// The app to use: the given one, or repo-sovereign's own if there is one.
 pub fn client(given: Option<String>) -> Res<Option<String>> {
     let id = given.unwrap_or(CLIENT_ID.into());
     if id.is_empty() {

@@ -7,8 +7,8 @@ One person can run their own code host, checks included, and get it back after l
 ## Rules
 
 1. **A backup counts only after a restore has worked.** Installation fails if its first backup cannot be restored.
-2. **Fresh servers only.** ownforge refuses to replace anything it did not create.
-3. **Use proven parts.** Forgejo, Caddy, restic and systemd do the work; ownforge connects them.
+2. **Fresh servers only.** repo-sovereign refuses to replace anything it did not create.
+3. **Use proven parts.** Forgejo, Caddy, restic and systemd do the work; repo-sovereign connects them.
 4. **Any provider.** Cloud-specific code is limited to starting CI machines.
 5. **No external crates,** so the program that runs as root stays easy to review.
 
@@ -21,7 +21,7 @@ One person can run their own code host, checks included, and get it back after l
 | 3 | Agent access through [repo-gate-mcp](https://github.com/Blobicue/repo-gate-mcp), and import from GitHub | Works |
 | 4 | Code search, secret scanning, dependency alerts | Planned |
 
-Upgrades and alerts work. Also needed before 1.0: a notice when a newer ownforge is out.
+Upgrades and alerts work. Also needed before 1.0: a notice when a newer repo-sovereign is out.
 
 **Upgrades** take a tested backup, then a second one with Forgejo stopped, and only then replace anything. Going back restores that second backup, because a newer Forgejo changes the database in ways the older one may not accept. The upgrade runs as a systemd service of its own.
 
@@ -29,11 +29,11 @@ Upgrades and alerts work. Also needed before 1.0: a notice when a newer ownforge
 
 ## How the backup test works
 
-`ownforge check` restores the latest backup to a temporary folder, checks the database, and runs `git fsck` on every repository. It then starts Forgejo from the restored files, in a separate view of the disk and with no network. The live server keeps running, and the copy cannot send mail or call webhooks. The test needs enough free disk space for a second copy.
+`repo-sovereign check` restores the latest backup to a temporary folder, checks the database, and runs `git fsck` on every repository. It then starts Forgejo from the restored files, in a separate view of the disk and with no network. The live server keeps running, and the copy cannot send mail or call webhooks. The test needs enough free disk space for a second copy.
 
 ## How checks work
 
-`ownforge ci-run` is a small service on the server. Every few seconds it compares Forgejo's list of waiting and running jobs with the list of machines at the cloud provider.
+`repo-sovereign ci-run` is a small service on the server. Every few seconds it compares Forgejo's list of waiting and running jobs with the list of machines at the cloud provider.
 
 - **A waiting job without a machine** gets one, if the limits allow. The machine registers as a one-job runner for exactly that job.
 - **A machine whose job is over, or that has reached its time limit,** is deleted.

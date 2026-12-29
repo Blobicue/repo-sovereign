@@ -58,7 +58,7 @@ pub fn check_repo(r: &str) -> Res<String> {
     if r.is_empty() || r.starts_with('-') || r.chars().any(|c| c.is_control()) {
         return Err("--backup-repo must be a restic repository, such as s3:https://host/bucket".into());
     }
-    // A login in the address would end up in process lists and in ownforge.conf.
+    // A login in the address would end up in process lists and in repo-sovereign.conf.
     if r.split_once("://").is_some_and(|(_, rest)| rest.split('/').next().unwrap_or("").contains('@')) {
         return Err("put the backup login in the --backup-env file, not in the address".into());
     }
@@ -102,7 +102,7 @@ pub struct Secrets {
 
 pub fn app_ini(domain: &str, s: &Secrets) -> String {
     format!(
-        "; Written once by ownforge. You can edit this file; restart forgejo afterwards.
+        "; Written once by repo-sovereign. You can edit this file; restart forgejo afterwards.
 APP_NAME = {domain}
 RUN_USER = git
 RUN_MODE = prod
@@ -147,7 +147,7 @@ INTERNAL_TOKEN = {token}
 JWT_SECRET = {jwt}
 
 [actions]
-; Turned on by: ownforge ci-setup
+; Turned on by: repo-sovereign ci-setup
 ENABLED = false
 
 [log]

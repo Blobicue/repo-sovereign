@@ -41,7 +41,7 @@ WantedBy=multi-user.target
 fn job_unit(what: &str, text: &str) -> String {
     format!(
         "[Unit]\nDescription={text}\nAfter=network-online.target\nWants=network-online.target\n\n\
-         [Service]\nType=oneshot\nEnvironment=HOME=/root\nExecStart=/usr/local/bin/ownforge {what}\n"
+         [Service]\nType=oneshot\nEnvironment=HOME=/root\nExecStart=/usr/local/bin/repo-sovereign {what}\n"
     )
 }
 
@@ -72,13 +72,13 @@ fn check_server() -> Res<()> {
         return Err("only Ubuntu and Debian are supported".into());
     }
     if exists(&format!("{ETC}/installed")) {
-        return Err("ownforge is already installed here".into());
+        return Err("repo-sovereign is already installed here".into());
     }
     if !exists(&format!("{ETC}/started")) {
         // After a failed attempt these are ours, and running the same command again must work.
         for p in [CADDYFILE, INI, BIN, DATA, "/etc/systemd/system/forgejo.service"] {
             if exists(p) {
-                return Err(format!("{p} already exists. ownforge needs a fresh server"));
+                return Err(format!("{p} already exists. repo-sovereign needs a fresh server"));
             }
         }
     }
@@ -153,8 +153,8 @@ pub fn put_forgejo(download: &str) -> Res<()> {
 
 pub fn copy_self() -> Res<()> {
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
-    if me.to_str() != Some("/usr/local/bin/ownforge") {
-        put_program(&me.to_string_lossy(), "/usr/local/bin/ownforge")?;
+    if me.to_str() != Some("/usr/local/bin/repo-sovereign") {
+        put_program(&me.to_string_lossy(), "/usr/local/bin/repo-sovereign")?;
     }
     Ok(())
 }
@@ -168,12 +168,12 @@ pub fn forgejo_version() -> Res<String> {
 pub fn units() -> Vec<(&'static str, String)> {
     vec![
         ("forgejo.service", FORGEJO_UNIT.to_string()),
-        ("ownforge-backup.service", job_unit("backup", "Back up Forgejo")),
-        ("ownforge-backup.timer", timer_unit("Nightly Forgejo backup", "*-*-* 03:00")),
-        ("ownforge-check.service", job_unit("check", "Test that the Forgejo backup can be restored")),
-        ("ownforge-check.timer", timer_unit("Weekly Forgejo backup test", "Sun *-*-* 04:30")),
-        ("ownforge-watch.service", job_unit("watch", "Look for problems and send alerts")),
-        ("ownforge-watch.timer", "[Unit]\nDescription=Look for problems every 10 minutes\n\n[Timer]\nOnBootSec=5min\nOnUnitInactiveSec=10min\n\n[Install]\nWantedBy=timers.target\n".into()),
+        ("repo-sovereign-backup.service", job_unit("backup", "Back up Forgejo")),
+        ("repo-sovereign-backup.timer", timer_unit("Nightly Forgejo backup", "*-*-* 03:00")),
+        ("repo-sovereign-check.service", job_unit("check", "Test that the Forgejo backup can be restored")),
+        ("repo-sovereign-check.timer", timer_unit("Weekly Forgejo backup test", "Sun *-*-* 04:30")),
+        ("repo-sovereign-watch.service", job_unit("watch", "Look for problems and send alerts")),
+        ("repo-sovereign-watch.timer", "[Unit]\nDescription=Look for problems every 10 minutes\n\n[Timer]\nOnBootSec=5min\nOnUnitInactiveSec=10min\n\n[Install]\nWantedBy=timers.target\n".into()),
     ]
 }
 
@@ -225,14 +225,14 @@ pub fn wait_for_start(seconds: u64) -> Res<()> {
 }
 
 fn enable_timers() -> Res<()> {
-    run(cmd("systemctl", &["enable", "-q", "--now", "ownforge-backup.timer", "ownforge-check.timer"]))?;
+    run(cmd("systemctl", &["enable", "-q", "--now", "repo-sovereign-backup.timer", "repo-sovereign-check.timer"]))?;
     write_file(&format!("{ETC}/installed"), 0o600, "")
 }
 
 pub fn install(c: &Config, admin: &str, email: &str, backup_env: Option<String>) -> Res<()> {
     check_server()?;
     prepare(backup_env)?;
-    write_file(&format!("{ETC}/ownforge.conf"), 0o600, &c.render())?;
+    write_file(&format!("{ETC}/repo-sovereign.conf"), 0o600, &c.render())?;
 
     step("Checking the backup storage");
     let pw = format!("{ETC}/backup-password");
@@ -281,7 +281,7 @@ pub fn install(c: &Config, admin: &str, email: &str, backup_env: Option<String>)
     println!(
         "\nIMPORTANT: copy {pw} to a safe place off this server.\n\
          Without it, nobody can open the backups, including you.\n\n\
-         Next: run `ownforge alerts-setup`, so that you hear about problems."
+         Next: run `repo-sovereign alerts-setup`, so that you hear about problems."
     );
     tested
 }
@@ -298,10 +298,10 @@ pub fn restore(repo: &str, password_file: &str, backup_env: Option<String>) -> R
     step("Fetching the latest backup");
     let tmp = TempDir::new(&format!("{STATE}/restore"))?;
     backup::fetch(repo, &tmp.0)?;
-    let text = fs::read_to_string(format!("{}{ETC}/ownforge.conf", tmp.0)).map_err(|e| format!("the backup has no ownforge.conf: {e}"))?;
+    let text = fs::read_to_string(format!("{}{ETC}/repo-sovereign.conf", tmp.0)).map_err(|e| format!("the backup has no repo-sovereign.conf: {e}"))?;
     let mut c = Config::parse(&text)?;
     c.backup_repo = repo.to_string();
-    write_file(&format!("{ETC}/ownforge.conf"), 0o600, &c.render())?;
+    write_file(&format!("{ETC}/repo-sovereign.conf"), 0o600, &c.render())?;
 
     if exists(DATA) {
         fs::remove_dir(DATA).map_err(|e| format!("{DATA} is not empty: {e}"))?;

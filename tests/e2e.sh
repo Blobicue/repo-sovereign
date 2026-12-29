@@ -1,12 +1,12 @@
 #!/bin/bash
 # End-to-end test. Run ONLY on a throwaway Ubuntu or Debian server, as root:
-#   tests/e2e.sh PATH_TO_OWNFORGE
+#   tests/e2e.sh PATH_TO_REPO_SOVEREIGN
 # It imports one public repository, which needs 30 of the 60 requests an hour that GitHub allows
 # without a token.
 # It installs, adds data, damages a repository, then wipes the forge and restores it.
 set -euo pipefail
-own=$(realpath "$1"); D=git.test.example; W=$(mktemp -d); REPO=/srv/ownforge-e2e
-[ "$(id -u)" = 0 ] && [ ! -e /etc/ownforge ] && [ ! -e "$REPO" ] || { echo "needs root on a fresh server"; exit 1; }
+own=$(realpath "$1"); D=git.test.example; W=$(mktemp -d); REPO=/srv/repo-sovereign-e2e
+[ "$(id -u)" = 0 ] && [ ! -e /etc/repo-sovereign ] && [ ! -e "$REPO" ] || { echo "needs root on a fresh server"; exit 1; }
 say() { echo "--- $*"; }
 fail() { echo "FAIL: $*"; exit 1; }
 grep -q " $D" /etc/hosts || echo "127.0.0.1 $D" >>/etc/hosts
@@ -32,17 +32,17 @@ git -C "$W/w" add .; git -C "$W/w" -c user.name=t -c user.email=t@example.com co
 ss -ltn | grep -q '127.0.0.1:3000' || fail "Forgejo listens beyond this computer"
 
 say "a failed backup starts Forgejo again"
-cp /etc/ownforge/backup-password "$W/pw"; echo wrong >/etc/ownforge/backup-password
-if ownforge backup; then fail "wrong password accepted"; fi
+cp /etc/repo-sovereign/backup-password "$W/pw"; echo wrong >/etc/repo-sovereign/backup-password
+if repo-sovereign backup; then fail "wrong password accepted"; fi
 systemctl is-active -q forgejo || fail "Forgejo stayed down"
-cp "$W/pw" /etc/ownforge/backup-password
+cp "$W/pw" /etc/repo-sovereign/backup-password
 
 say "a killed backup does not leave Forgejo off"
-systemctl start --no-block ownforge-backup
-for i in $(seq 200); do [ -e /var/lib/ownforge/stopped-for-backup ] && break; sleep .02; done
-sleep .2; systemctl kill -s KILL ownforge-backup || true; sleep 1
+systemctl start --no-block repo-sovereign-backup
+for i in $(seq 200); do [ -e /var/lib/repo-sovereign/stopped-for-backup ] && break; sleep .02; done
+sleep .2; systemctl kill -s KILL repo-sovereign-backup || true; sleep 1
 if systemctl is-active -q forgejo; then fail "the backup was not killed in time"; fi
-systemctl start ownforge-watch; systemctl is-active -q forgejo || fail "Forgejo stayed off"
+systemctl start repo-sovereign-watch; systemctl is-active -q forgejo || fail "Forgejo stayed off"
 
 say "alerts"
 cat >"$W/rx.py" <<'PY'
@@ -58,11 +58,11 @@ http.server.ThreadingHTTPServer(('127.0.0.1', 28350), H).serve_forever()
 PY
 A="$W/alerts"; python3 "$W/rx.py" "$A" & RX=$!; sleep 1
 echo http://127.0.0.1:28350/alert >"$W/a"; echo http://127.0.0.1:28350/beat >"$W/h"
-ownforge alerts-setup --alert-url-file "$W/a" --heartbeat-url-file "$W/h"
+repo-sovereign alerts-setup --alert-url-file "$W/a" --heartbeat-url-file "$W/h"
 grep -q 'this is a test' "$A" || fail "no test alert"
-systemctl start ownforge-watch; grep -q 'the last backup failed' "$A" || fail "no alert"
-n=$(wc -l <"$A"); systemctl start ownforge-watch; [ "$(wc -l <"$A")" = "$n" ] || fail "the same alert was sent twice"
-systemctl start ownforge-backup; systemctl start ownforge-watch
+systemctl start repo-sovereign-watch; grep -q 'the last backup failed' "$A" || fail "no alert"
+n=$(wc -l <"$A"); systemctl start repo-sovereign-watch; [ "$(wc -l <"$A")" = "$n" ] || fail "the same alert was sent twice"
+systemctl start repo-sovereign-backup; systemctl start repo-sovereign-watch
 grep -q 'all problems are solved' "$A" || fail "no all-clear"
 tail -1 "$A" | grep -q '^/beat' || fail "no heartbeat"
 kill $RX
@@ -104,15 +104,15 @@ api repos/tester/repo-gate-mcp | grep -q '"has_actions":false' || fail "Actions 
 say "a damaged repository fails the check"
 R=/var/lib/forgejo/repositories/tester/demo.git; cp -a $R "$W/good"
 o=$(find $R/objects -type f -path '*/??/*' | head -1); chmod u+w "$o"; echo junk >"$o"
-ownforge backup; if ownforge check; then fail "damage was not noticed"; fi
-rm -rf $R; mv "$W/good" $R; ownforge backup; ownforge check
+repo-sovereign backup; if repo-sovereign check; then fail "damage was not noticed"; fi
+rm -rf $R; mv "$W/good" $R; repo-sovereign backup; repo-sovereign check
 
 say "wipe the forge and restore it"
-systemctl disable -q --now forgejo ownforge-backup.timer ownforge-check.timer ownforge-watch.timer
-rm -rf /etc/ownforge /etc/forgejo /var/lib/forgejo /var/lib/ownforge /usr/local/bin/{forgejo,ownforge} /etc/caddy/Caddyfile /etc/systemd/system/{forgejo,ownforge-*}.*
+systemctl disable -q --now forgejo repo-sovereign-backup.timer repo-sovereign-check.timer repo-sovereign-watch.timer
+rm -rf /etc/repo-sovereign /etc/forgejo /var/lib/forgejo /var/lib/repo-sovereign /usr/local/bin/{forgejo,repo-sovereign} /etc/caddy/Caddyfile /etc/systemd/system/{forgejo,repo-sovereign-*}.*
 "$own" restore --backup-repo $REPO --password-file "$W/pw"
 [ "$(api repos/tester/demo/raw/f.txt)" = 'héllo' ] || fail "file is missing"
 api repos/tester/demo/issues | grep -q 'keep me' || fail "issue is missing"
 git -C "$W/w" fetch -q || fail "SSH access is missing"
-ownforge backup; ownforge check; ownforge status
+repo-sovereign backup; repo-sovereign check; repo-sovereign status
 echo "ALL PASSED"

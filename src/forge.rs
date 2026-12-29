@@ -66,7 +66,7 @@ pub struct Forge {
 impl Forge {
     /// `task` keeps apart the tokens of tasks that run at the same time.
     pub fn open(task: &str, user: &str, scopes: &str) -> Res<Forge> {
-        let prefix = format!("ownforge-{task}-");
+        let prefix = format!("repo-sovereign-{task}-");
         // Left over if an earlier run was killed.
         drop_tokens(&format!("name like '{prefix}%'"))?;
         let token = make_token(user, &format!("{prefix}{}", std::process::id()), scopes)?;
@@ -81,7 +81,7 @@ impl Forge {
 impl Drop for Forge {
     fn drop(&mut self) {
         if let Err(e) = drop_tokens(&format!("name like '{}%'", self.prefix)) {
-            eprintln!("ownforge: an access token named {}... of {} was not removed: {e}", self.prefix, self.user);
+            eprintln!("repo-sovereign: an access token named {}... of {} was not removed: {e}", self.prefix, self.user);
         }
     }
 }

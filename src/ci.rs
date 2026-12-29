@@ -21,7 +21,7 @@ const RUNNER_AMD64: &str = "7f3cce915b922e6567272bf706d35c3b9cec6b69ed4d27340ace
 const RUNNER_ARM64: &str = "b8e844e0743eaa398ac875f3077223f14d07bd9dbe6ff08792bf2fd330ea9111";
 const FORGEJO_API: &str = "http://127.0.0.1:3000/api/v1/admin/actions/runners";
 const UBICLOUD_API: &str = "https://api.ubicloud.com";
-const ACCOUNT: &str = "ownforge-ci";
+const ACCOUNT: &str = "repo-sovereign-ci";
 
 /// A machine gets this long to take its job.
 const START_SECONDS: u64 = 600;
@@ -119,12 +119,12 @@ struct Machine {
 
 impl Machine {
     fn name(&self, forge: &str) -> String {
-        format!("of-{forge}-{}-{}-{}-{}", self.runner, self.job, self.attempt, self.started)
+        format!("rs-{forge}-{}-{}-{}-{}", self.runner, self.job, self.attempt, self.started)
     }
 
     /// Only exact names of this forge are recognised, so nothing else is ever deleted.
     fn parse(name: &str, forge: &str) -> Option<Self> {
-        let rest = name.strip_prefix("of-")?.strip_prefix(forge)?.strip_prefix('-')?;
+        let rest = name.strip_prefix("rs-")?.strip_prefix(forge)?.strip_prefix('-')?;
         let n: Vec<u64> = rest.split('-').map(|x| x.parse().ok()).collect::<Option<_>>()?;
         let [runner, job, attempt, started] = n[..] else { return None };
         let m = Machine { runner, job, attempt, started };
@@ -216,7 +216,7 @@ fn script(c: &Conf, uuid: &str, token: &str, handle: &str) -> Res<String> {
         return Err("Forgejo sent an unexpected runner token or job handle".into());
     }
     let s = format!(
-        r#"exec >/var/log/ownforge.log 2>&1
+        r#"exec >/var/log/repo-sovereign.log 2>&1
 shutdown -P +{mins}
 trap 'shutdown -P now' EXIT
 set -e
@@ -285,7 +285,7 @@ impl Forgejo {
     }
 }
 
-/// The latest problem, for `ownforge status`. Empty when the last round went well.
+/// The latest problem, for `repo-sovereign status`. Empty when the last round went well.
 fn note_problem(text: &str) {
     let _ = write_file(&format!("{STATE}/ci-problem"), 0o600, text);
 }
@@ -404,7 +404,7 @@ pub fn run_forever() -> Res<()> {
             }
             Err(e) => {
                 if e != last {
-                    eprintln!("ownforge: {e}");
+                    eprintln!("repo-sovereign: {e}");
                     // The file keeps its date while the problem lasts.
                     if last.is_empty() { note_problem(&e); }
                 }
@@ -422,14 +422,14 @@ After=forgejo.service network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart=/usr/local/bin/ownforge ci-run
+ExecStart=/usr/local/bin/repo-sovereign ci-run
 Restart=always
 RestartSec=10
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/ownforge
+ReadWritePaths=/var/lib/repo-sovereign
 
 [Install]
 WantedBy=multi-user.target
@@ -472,7 +472,7 @@ fn get_token(p: &Pairs, file: Option<String>) -> Res<String> {
     if !stdin().is_terminal() {
         return Err("--token-file is required when there is no terminal to ask in".into());
     }
-    println!("\nownforge needs a Ubicloud access token for this project:\n");
+    println!("\nrepo-sovereign needs a Ubicloud access token for this project:\n");
     if p["api"] == UBICLOUD_API {
         println!("  1. Open https://console.ubicloud.com/project/{}/token", p["project"]);
     } else {
@@ -493,9 +493,9 @@ fn get_token(p: &Pairs, file: Option<String>) -> Res<String> {
 
 pub fn setup(options: &[(&str, String)], token_file: Option<String>) -> Res<()> {
     if !exists(&format!("{ETC}/installed")) {
-        return Err("run ownforge install first".into());
+        return Err("run repo-sovereign install first".into());
     }
-    let main = parse_pairs(&fs::read_to_string(format!("{ETC}/ownforge.conf")).map_err(|e| e.to_string())?);
+    let main = parse_pairs(&fs::read_to_string(format!("{ETC}/repo-sovereign.conf")).map_err(|e| e.to_string())?);
     let mut p: Pairs = options.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
     if p["project"].is_empty() && stdin().is_terminal() {
         println!("Use a Ubicloud project that holds nothing else. Its ID starts with pj and is in the");
@@ -556,9 +556,9 @@ pub fn setup(options: &[(&str, String)], token_file: Option<String>) -> Res<()> 
     let mut lines: Vec<String> = p.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
     lines.sort();
     write_file(&format!("{ETC}/ci.conf"), 0o600, &lines.concat())?;
-    write_file("/etc/systemd/system/ownforge-ci.service", 0o644, UNIT)?;
+    write_file("/etc/systemd/system/repo-sovereign-ci.service", 0o644, UNIT)?;
     run(cmd("systemctl", &["daemon-reload"]))?;
-    run(cmd("systemctl", &["enable", "-q", "--now", "ownforge-ci"]))?;
+    run(cmd("systemctl", &["enable", "-q", "--now", "repo-sovereign-ci"]))?;
     println!("\nChecks are on. Use `runs-on: {}` in .forgejo/workflows/*.yml.", p["label"]);
     println!("Repositories made before now need Actions turned on in their settings, under Units.");
     println!("Limits: {} machines at once, {} minutes a day, {} minutes a job.", p["max_machines"], p["max_minutes_per_day"], p["job_minutes"]);
@@ -571,7 +571,7 @@ pub fn setup(options: &[(&str, String)], token_file: Option<String>) -> Res<()> 
 
 pub fn stop() -> Res<()> {
     let (c, cloud) = load()?;
-    run(cmd("systemctl", &["disable", "-q", "--now", "ownforge-ci"]))?;
+    run(cmd("systemctl", &["disable", "-q", "--now", "repo-sovereign-ci"]))?;
     let mut ledger = read_ledger(&c.forge).unwrap_or_default();
     let mut n = 0;
     for name in cloud.list()? {
@@ -591,7 +591,7 @@ pub fn status() {
         println!("Checks:       not set up");
         return;
     }
-    let on = output(cmd("systemctl", &["is-active", "ownforge-ci"])).is_ok();
+    let on = output(cmd("systemctl", &["is-active", "repo-sovereign-ci"])).is_ok();
     println!("Checks:       {}", if on { "on" } else { "OFF" });
     let info = load().and_then(|(c, cloud)| {
         let n = cloud.list()?.iter().filter(|n| Machine::parse(n, &c.forge).is_some()).count();
@@ -630,8 +630,8 @@ mod tests {
     fn only_our_own_machines_are_recognised() {
         let m = machine(7, T);
         assert_eq!(Machine::parse(&m.name("ab12"), "ab12"), Some(m.clone()));
-        for other in ["web-server", "of-ab12", "of-ab12-1-2-3", "of-ab12-1-2-3-4-5", "of-ab12-1-2-3-x",
-                      "of-ab12-01-2-3-4", "of-ab123-1-2-3-4", "of-zz99-1-2-3-4", "xof-ab12-1-2-3-4", "of-ab12-+1-2-3-4"] {
+        for other in ["web-server", "rs-ab12", "rs-ab12-1-2-3", "rs-ab12-1-2-3-4-5", "rs-ab12-1-2-3-x",
+                      "rs-ab12-01-2-3-4", "rs-ab123-1-2-3-4", "rs-zz99-1-2-3-4", "xrs-ab12-1-2-3-4", "rs-ab12-+1-2-3-4"] {
             assert_eq!(Machine::parse(other, "ab12"), None, "{other}");
         }
     }
@@ -674,8 +674,8 @@ mod tests {
     fn ledger_round_trip_and_damage() {
         let l = Ledger(vec![(machine(1, T), None), (machine(2, T), Some(T + 60))]);
         assert_eq!(Ledger::parse(&l.render("ab12"), "ab12").unwrap().0, l.0);
-        assert!(Ledger::parse("of-ab12-1-2-3-4", "ab12").is_err());
-        assert!(Ledger::parse("of-ab12-1-2-3-4 soon", "ab12").is_err());
+        assert!(Ledger::parse("rs-ab12-1-2-3-4", "ab12").is_err());
+        assert!(Ledger::parse("rs-ab12-1-2-3-4 soon", "ab12").is_err());
     }
 
     #[test]

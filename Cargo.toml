@@ -1,11 +1,11 @@
 [package]
-name = "ownforge"
+name = "repo-sovereign"
 version = "0.0.1"
 edition = "2021"
 rust-version = "1.89"
 authors = ["Blobicue"]
 license = "Apache-2.0"
-repository = "https://github.com/Blobicue/ownforge"
+repository = "https://github.com/Blobicue/repo-sovereign"
 readme = "README.md"
 description = "Set up your own code host on a Linux server: Forgejo with HTTPS, encrypted backups and tested restores."
 keywords = ["forgejo", "git", "self-hosted", "backup", "forge"]
