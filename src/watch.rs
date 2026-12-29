@@ -8,7 +8,7 @@ use crate::config::Config;
 use crate::install::healthy;
 use crate::json::Json;
 use crate::util::*;
-use crate::{backup, DATA, ETC, STATE};
+use crate::{backup, update, DATA, ETC, STATE};
 use std::fs;
 use std::io::{stdin, IsTerminal, Write};
 use std::process::{Command, Stdio};
@@ -148,6 +148,14 @@ pub fn watch() -> Res<()> {
         if let Some(m) = message(&conf.domain, &told, &now, age(&told_path).unwrap_or(0) / HOUR) {
             // Written down only once it was delivered, so a failed message is tried again.
             result = send(&url, Some(&m)).and_then(|_| write_file(&told_path, 0o600, &now.join("\n")));
+        }
+    }
+    if let (Some(url), Some(v)) = (read("alert-url"), update::available()) {
+        // Once per version. It is not a problem of this server, so the heartbeat goes on.
+        let path = format!("{STATE}/told-version");
+        if fs::read_to_string(&path).unwrap_or_default() != v {
+            let m = format!("{}: repo-sovereign {v} is out. What is new, and how to upgrade: {}", conf.domain, update::PAGE);
+            result = result.and(send(&url, Some(&m)).and_then(|_| write_file(&path, 0o600, &v)));
         }
     }
     if let (true, Some(url)) = (now.is_empty(), read("heartbeat-url")) {

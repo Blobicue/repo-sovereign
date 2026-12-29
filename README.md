@@ -16,10 +16,13 @@ Any provider works for the server. Running checks needs an [Ubicloud](https://ww
 
 ## Install
 
-Build it with [Rust](https://rustup.rs/) 1.89 or newer, then copy it to the server:
+Download the program for your server, `linux-x64` or `linux-arm64`, from the [releases](https://github.com/Blobicue/repo-sovereign/releases), and check it against `SHA256SUMS`.
+
+Or build it with [Rust](https://rustup.rs/) 1.89 or newer and copy it to the server. This build runs on every supported system; for an ARM64 server, use `aarch64` instead of `x86_64` and build on an ARM64 computer:
 
 ```bash
-cargo build --release
+rustup target add x86_64-unknown-linux-musl
+cargo build --release --locked --target x86_64-unknown-linux-musl
 ```
 
 On the server, put your storage keys in a file, `backup.env`:
@@ -156,7 +159,9 @@ sudo ./repo-sovereign upgrade
 
 It makes a backup and tests it before changing anything. If the new Forgejo does not start, the old version and its data come back by themselves. Your forge is offline for part of the upgrade. A lost connection does not stop it.
 
-Each repo-sovereign release installs one exact Forgejo version, so security fixes reach you only through a new repo-sovereign release. repo-sovereign does not tell you about new releases yet. Updates for Ubuntu or Debian itself, and for Caddy, come from your system.
+Each repo-sovereign release installs one exact Forgejo version, so security fixes reach you only through a new repo-sovereign release. `repo-sovereign status` says when one is out, and so does one message if you have set up alerts. For this, your server asks GitHub for the latest release once a day. To stop that: `sudo touch /etc/repo-sovereign/no-update-check`.
+
+Updates for Ubuntu or Debian itself, and for Caddy, come from your system.
 
 ## Safe defaults
 

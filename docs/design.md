@@ -21,7 +21,7 @@ One person can run their own code host, checks included, and get it back after l
 | 3 | Agent access through [repo-gate-mcp](https://github.com/Blobicue/repo-gate-mcp), and import from GitHub | Works |
 | 4 | Code search, secret scanning, dependency alerts | Planned |
 
-Upgrades and alerts work. Also needed before 1.0: a notice when a newer repo-sovereign is out.
+Upgrades and alerts work. repo-sovereign also says when a newer version of itself is out, but never installs it alone.
 
 **Upgrades** take a tested backup, then a second one with Forgejo stopped, and only then replace anything. Going back restores that second backup, because a newer Forgejo changes the database in ways the older one may not accept. The upgrade runs as a systemd service of its own.
 

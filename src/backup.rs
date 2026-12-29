@@ -205,6 +205,9 @@ pub fn status() -> Res<()> {
     crate::ci::status();
     let alerts = exists(&format!("{ETC}/alert-url")) || exists(&format!("{ETC}/heartbeat-url"));
     println!("Alerts:       {}", if alerts { "on" } else { "NOT SET UP. Run: repo-sovereign alerts-setup" });
+    if let Some(v) = crate::update::available() {
+        println!("Update:       repo-sovereign {v} is out. See {}", crate::update::PAGE);
+    }
     let problems = crate::watch::problems();
     println!("Problems:     {}", if problems.is_empty() { "none".into() } else { problems.join("\n              ") });
     Ok(())

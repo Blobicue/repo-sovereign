@@ -10,6 +10,7 @@ mod import;
 mod install;
 mod json;
 mod signin;
+mod update;
 mod upgrade;
 mod util;
 mod watch;
