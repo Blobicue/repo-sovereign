@@ -2,7 +2,8 @@
 # End-to-end test. Run ONLY on a throwaway Ubuntu or Debian server, as root:
 #   tests/e2e.sh PATH_TO_REPO_SOVEREIGN
 # It imports one public repository, which needs 30 of the 60 requests an hour that GitHub allows
-# without a token. GITHUB_TOKEN_FILE can name a file with one.
+# without a token. GITHUB_TOKEN_FILE can name a file with one,
+# and SKIP_IMPORT=1 leaves this part out.
 # It installs, adds data, damages a repository, then wipes the forge and restores it.
 set -euo pipefail
 own=$(realpath "$1"); D=git.test.example; W=$(mktemp -d); REPO=/srv/repo-sovereign-e2e
@@ -94,6 +95,7 @@ api "$R/pulls/$PR/merge" -d '{"Do":"merge"}' >/dev/null || fail "the owner canno
 git -C "$W/w" pull -q; git -C "$W/w" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m owner; git -C "$W/w" push -q || fail "the owner cannot push"
 "$own" agent-remove; expect 401 GET $R
 
+if [ -n "${SKIP_IMPORT:-}" ]; then say "SKIPPED: import from GitHub"; else
 say "import from GitHub"
 GH=(); if [ -n "${GITHUB_TOKEN_FILE:-}" ]; then GH=(--token-file "$GITHUB_TOKEN_FILE"); fi
 "$own" import-github --from Blobicue/repo-gate-mcp --to tester "${GH[@]}" | tee "$W/import"
@@ -101,6 +103,7 @@ grep -q 'copied and checked' "$W/import" || fail "the import was not checked"
 [ "$(curl -s -o /dev/null -w '%{http_code}' --cacert $CA https://$D/tester/repo-gate-mcp)" = 404 ] || fail "the import is visible"
 api repos/tester/repo-gate-mcp | grep -q '"has_actions":false' || fail "Actions are on in the import"
 "$own" import-github --from Blobicue/repo-gate-mcp --to tester "${GH[@]}" | grep -q 'already here' || fail "imported twice"
+fi
 
 say "a damaged repository fails the check"
 R=/var/lib/forgejo/repositories/tester/demo.git; cp -a $R "$W/good"

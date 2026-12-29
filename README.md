@@ -8,7 +8,7 @@ repo-sovereign installs [Forgejo](https://forgejo.org), a free code host with re
 
 ## What you need
 
-- A fresh Ubuntu or Debian server that is used for nothing else, x64 or ARM64
+- A fresh Ubuntu 24.04, Debian 12 or Debian 13 server that is used for nothing else, x64 or ARM64
 - A domain name that points to it, with ports 80, 443 and 22 open
 - Storage for backups **with a different provider**, such as an S3 bucket
 
@@ -110,7 +110,7 @@ sudo repo-sovereign import-github --from OWNER --list             # only show wh
 
 `USER` is the account on your forge that will own the copies. Press Enter to sign in to GitHub: open github.com/login/device on any device, type the code you are shown, and pick the repositories that may be copied. This uses the GitHub App `repo-sovereign`, which can only read. The access ends after 8 hours; you can remove the app in your GitHub settings before that.
 
-You can also paste a token, use `--token-file`, or go on without either for public repositories. `--client-id` signs in through a GitHub App of your own.
+You can also paste a token, use `--token-file`, or go on without either for public repositories. Without either, GitHub allows only 60 requests an hour, so a copy can wait silently for up to an hour before it goes on. `--client-id` signs in through a GitHub App of your own.
 
 - Copied: code, branches, tags, wiki, issues, pull requests, comments, labels, milestones, and releases with their files.
 - Not copied: secrets, webhooks, deploy keys, branch protection, discussions, projects and packages.
@@ -173,13 +173,13 @@ Updates for Ubuntu or Debian itself, and for Caddy, come from your system.
 
 ## What has been tested
 
-- **Tested on local virtual machines:** Ubuntu 24.04 on ARM64, with backups to a local folder and to an S3-compatible server, and checks against a stand-in for Ubicloud.
+- **Tested on local virtual machines:** Ubuntu 24.04, Debian 12 and Debian 13 on ARM64, with backups to a local folder and to an S3-compatible server, and checks against a stand-in for Ubicloud.
 - **Tested on Ubicloud:** installing on x64 with a public address and a real certificate, a few small jobs, and `ci-stop`. A small job took about 45 seconds from starting its machine to deleting it.
 - **Upgrades tested on local virtual machines:** Forgejo 15.0.14 to 15.0.15 and 15 to 17, a new version that crashes, a failure after the database had changed, and a connection lost halfway.
 - **Import tested on local virtual machines:** two small public repositories from GitHub, with issues, a pull request and release files between them; Forgejo killed, the import stopped and the connection lost during a copy; an incomplete copy.
 - **Browser sign-in tested:** one small private repository, picked in the GitHub App.
 - **Agent accounts tested on local virtual machines:** the limits above, attacked with the agent's own token through the API and git; and the printed Linux commands with repo-gate-mcp 0.1.2.
-- **Not tested yet:** importing issues and pull requests from a private repository, and with a pasted token; wikis and Git LFS in imports; Debian, checks over a longer time, large repositories, and alerts through the real ntfy, Discord, Slack or healthchecks.io.
+- **Not tested yet:** importing issues and pull requests from a private repository, and with a pasted token; wikis and Git LFS in imports; Debian on x64, checks over a longer time, large repositories, and alerts through the real ntfy, Discord, Slack or healthchecks.io.
 
 Test it yourself on a throwaway server with [`tests/e2e.sh`](tests/e2e.sh).
 

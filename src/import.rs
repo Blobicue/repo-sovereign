@@ -308,6 +308,10 @@ fn copy(gh: &GitHub, forge: &Forge, r: &Repo, public: bool) -> Res<Outcome> {
             m.insert(k.into(), Json::Bool(true));
         }
     }
+    if gh.0.is_empty() {
+        // GitHub can tell Forgejo a lower number than it told check_limit.
+        println!("    Without a sign-in, GitHub's limit can make this wait silently for up to an hour. It then goes on by itself");
+    }
     mark_unchecked(&key, true)?;
     forge.call(24 * 3600, "POST", "/repos/migrate", Some(&body))?.ok_or("Forgejo has no importer")?;
     finish(gh, forge, r).map(Outcome::Copied)
@@ -325,6 +329,11 @@ fn choose(gh: &GitHub, from: &str) -> Res<Vec<Repo>> {
         ok
     });
     if list.is_empty() { Err(format!("there is nothing to copy from {owner}")) } else { Ok(list) }
+}
+
+/// Kinds of tokens differ in length and characters, so this only keeps out obvious mistakes.
+fn looks_like_token(t: &str) -> bool {
+    t.len() <= 4096 && t.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
 }
 
 fn ask_token(file: Option<String>, client: Option<String>) -> Res<String> {
@@ -357,7 +366,7 @@ fn ask_token(file: Option<String>, client: Option<String>) -> Res<String> {
         }
         None => String::new(),
     };
-    if t.bytes().any(|b| !(b.is_ascii_alphanumeric() || b == b'_')) {
+    if !looks_like_token(&t) {
         return Err("this does not look like a GitHub token".into());
     }
     Ok(t)
@@ -476,6 +485,12 @@ mod tests {
         assert!(limit_note(false, 60, 5).is_none() && limit_note(true, 100, 5).is_none());
         assert!(limit_note(false, 29, 5).unwrap().contains("try again in 5 minutes"));
         assert!(limit_note(true, 99, 5).unwrap().contains("continues by itself"));
+    }
+
+    #[test]
+    fn tokens() {
+        assert!(looks_like_token("") && looks_like_token("ghs_12_abc.DEF-g_h.ij"));
+        assert!(!looks_like_token("my token") && !looks_like_token("a\nb") && !looks_like_token("https://x"));
     }
 
     #[test]
