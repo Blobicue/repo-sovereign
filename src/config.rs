@@ -124,6 +124,8 @@ PATH = {data}/data/forgejo.db
 
 [repository]
 ROOT = {data}/repositories
+; Otherwise an account that may have no repositories, such as an agent's, could still fork.
+ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false
 
 [service]
 DISABLE_REGISTRATION = true

@@ -70,6 +70,30 @@ kill $RX
 say "upgrade"
 "$own" upgrade; systemctl is-active -q forgejo || fail "Forgejo is off after the upgrade"
 
+say "an agent account stays within its limits"
+api user/repos -d '{"name":"secret","private":true,"auto_init":true,"default_branch":"main"}' >/dev/null
+"$own" agent-setup --repos tester/demo >"$W/agent"
+AT=$(grep -oE '^    [0-9a-f]{40}$' "$W/agent" | tr -d ' ')
+as_agent() { curl -sS -o "$W/answer" -w '%{http_code}' --cacert $CA -H "Authorization: token $AT" -H 'Content-Type: application/json' -X "$1" "https://$D/api/v1/$2" "${@:3}"; }
+expect() { local want=$1 got; got=$(as_agent "${@:2}"); [[ $got == $want ]] || fail "agent: ${*:2} gave $got: $(head -c 200 "$W/answer")"; }
+R=repos/tester/demo
+expect 201 POST $R/branches -d '{"new_branch_name":"agent/x","old_ref_name":"main"}'
+expect 201 POST $R/contents/a.txt -d '{"branch":"agent/x","content":"eA==","message":"a"}'
+expect 201 POST $R/pulls -d '{"head":"agent/x","base":"main","title":"a"}'
+PR=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["number"])' "$W/answer"); sleep 3
+expect 403 POST $R/contents/b.txt -d '{"branch":"main","content":"eA==","message":"a"}'
+expect 405 POST "$R/pulls/$PR/merge" -d '{"Do":"merge"}'
+expect 405 POST "$R/pulls/$PR/merge" -d '{"Do":"merge","force_merge":true}'
+expect 403 DELETE $R/branches/main
+expect 403 DELETE $R/branch_protections/main
+expect 403 PATCH $R -d '{"private":false}'
+expect 409 POST $R/forks -d '{}'
+expect 40? POST user/repos -d '{"name":"mine"}'
+expect 404 GET repos/tester/secret
+api "$R/pulls/$PR/merge" -d '{"Do":"merge"}' >/dev/null || fail "the owner cannot merge"
+git -C "$W/w" pull -q; git -C "$W/w" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m owner; git -C "$W/w" push -q || fail "the owner cannot push"
+"$own" agent-remove; expect 401 GET $R
+
 say "import from GitHub"
 "$own" import-github --from Blobicue/repo-gate-mcp --to tester | tee "$W/import"
 grep -q 'copied and checked' "$W/import" || fail "the import was not checked"

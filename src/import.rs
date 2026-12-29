@@ -4,6 +4,7 @@
 
 use crate::ci::ask_secret;
 use crate::cloud::request_within;
+use crate::forge::{count, find_user, plain, sql, Forge};
 use crate::json::Json;
 use crate::util::*;
 use crate::{backup, DATA, ETC, STATE};
@@ -12,9 +13,7 @@ use std::fs;
 use std::io::{stdin, IsTerminal};
 
 const GITHUB: &str = "https://api.github.com";
-const FORGE: &str = "http://127.0.0.1:3000/api/v1";
 const UNIT: &str = "ownforge-import";
-const TOKEN_NAME: &str = "ownforge-import";
 const MAX_PAGES: usize = 1000;
 
 fn token_path() -> String {
@@ -31,10 +30,6 @@ fn mark_unchecked(key: &str, yes: bool) -> Res<()> {
     let mut all = unchecked();
     if yes { all.insert(key.into()) } else { all.remove(key) };
     write_file(&format!("{STATE}/unchecked-imports"), 0o600, &all.into_iter().map(|k| k + "\n").collect::<String>())
-}
-
-fn plain(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 100 && !s.starts_with(['-', '.']) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
 }
 
 /// `OWNER` or `OWNER/REPO`, also as a github.com address.
@@ -170,61 +165,6 @@ fn limit_note(token: bool, left: u64, minutes: u64) -> Option<String> {
 
 fn ref_lines(text: &str) -> BTreeSet<String> {
     text.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|l| !l.is_empty()).collect()
-}
-
-/// Reads Forgejo's database. Every name that goes in was checked with `plain`.
-fn sql(query: &str) -> Res<String> {
-    output(as_git(&["sqlite3", "-readonly", "-cmd", ".timeout 20000", &format!("{DATA}/data/forgejo.db"), query]))
-}
-
-fn count(query: &str) -> Res<u64> {
-    sql(query)?.parse().map_err(|_| "Forgejo's database gave no number".into())
-}
-
-/// A Forgejo token for as long as the import runs.
-struct Forge {
-    token: String,
-    user: String,
-}
-
-fn drop_tokens() -> Res<()> {
-    // Forgejo can only remove tokens for someone who types the password.
-    output(as_git(&["sqlite3", "-cmd", ".timeout 20000", &format!("{DATA}/data/forgejo.db"),
-        &format!("delete from access_token where name like '{TOKEN_NAME}-%'")])).map(|_| ())
-}
-
-impl Drop for Forge {
-    fn drop(&mut self) {
-        if let Err(e) = drop_tokens() {
-            eprintln!("ownforge: a Forgejo access token named {TOKEN_NAME}-... of {} was not removed: {e}", self.user);
-        }
-    }
-}
-
-fn find_user(name: &str) -> Res<String> {
-    if !plain(name) {
-        return Err(format!("'{name}' is not a user name"));
-    }
-    let row = sql(&format!("select name || ' ' || must_change_password from user where type = 0 and lower_name = '{}'", name.to_lowercase()))?;
-    match row.split_once(' ') {
-        None => Err(format!("this forge has no user named {name}. An organization cannot be used; move repositories there afterwards")),
-        Some((_, "1")) => Err(format!("{name} must sign in once and choose a password first")),
-        Some((n, _)) => Ok(n.into()),
-    }
-}
-
-impl Forge {
-    fn open(user: &str) -> Res<Forge> {
-        drop_tokens()?;
-        let name = format!("{TOKEN_NAME}-{}", std::process::id());
-        let out = output(as_git(&[crate::install::BIN, "--config", crate::install::INI, "admin", "user", "generate-access-token",
-            "--username", user, "--token-name", &name, "--scopes", "write:repository,write:user", "--raw"]))?;
-        Ok(Forge { token: out.lines().last().unwrap_or("").trim().into(), user: user.into() })
-    }
-
-    fn call(&self, seconds: u64, method: &str, path: &str, body: Option<&Json>) -> Res<Option<Json>> {
-        request_within(seconds, method, &format!("{FORGE}{path}"), &format!("token {}", self.token), body)
-    }
 }
 
 /// What the forge already has under this name.
@@ -460,7 +400,7 @@ pub fn import_now(from: &str, to: &str, public: bool) -> Res<()> {
     let gh = GitHub(token);
     let user = find_user(to)?;
     let list = choose(&gh, from)?;
-    let forge = Forge::open(&user)?;
+    let forge = Forge::open("import", &user, "write:repository,write:user")?;
     let (mut copied, mut skipped, mut failed) = (0, 0, Vec::new());
     for (i, r) in list.iter().enumerate() {
         println!("==> {} of {}: {}", i + 1, list.len(), r.name);

@@ -117,6 +117,24 @@ sudo ownforge import-github --from OWNER --list             # only show what wou
 
 It is a one-time copy. Later changes on GitHub do not follow.
 
+## Coding agents
+
+```sh
+sudo ownforge agent-setup --repos OWNER/REPO,OWNER/REPO
+```
+
+This makes an account named `agent` that can reach only these repositories, and shows how to connect your agent to it with [repo-gate-mcp](https://github.com/Blobicue/repo-gate-mcp). The agent works on its own branches and opens pull requests. You merge them.
+
+Forgejo itself enforces the limits, so they hold even if the agent uses its token in another way:
+
+- It sees no other repository, not even a public one, and cannot make or fork any.
+- It cannot push to the default branch, merge into it or delete it. If that branch has no protection yet, ownforge adds a rule that lets you and your collaborators go on as before.
+- Afterwards ownforge signs in as the agent and checks this. If something is not right, the agent gets no access.
+
+What it can do: change every branch that is not protected, and make tags. **If Actions are on, it can also change a workflow on its own branch and so read that repository's Actions secrets.** Keep valuable secrets out of repositories that an agent can write to.
+
+`--read-only` lets it only read. `--name` makes a second agent. Run it again with the full list to change the repositories; this also replaces the token. `sudo ownforge agent-remove` ends all access at once.
+
 ## Alerts
 
 `sudo ownforge alerts-setup` asks for two addresses. Both are optional, but use both if you can:
@@ -152,6 +170,7 @@ Each ownforge release installs one exact Forgejo version, so security fixes reac
 - **Tested on Ubicloud:** installing on x64 with a public address and a real certificate, a few small jobs, and `ci-stop`. A small job took about 45 seconds from starting its machine to deleting it.
 - **Upgrades tested on local virtual machines:** Forgejo 15.0.14 to 15.0.15 and 15 to 17, a new version that crashes, a failure after the database had changed, and a connection lost halfway.
 - **Import tested on local virtual machines:** two small public repositories from GitHub, with issues, a pull request and release files between them; Forgejo killed, the import stopped and the connection lost during a copy; an incomplete copy.
+- **Agent accounts tested on local virtual machines:** the limits above, attacked with the agent's own token through the API and git; and the printed Linux commands with repo-gate-mcp 0.1.2.
 - **Not tested yet:** importing with a token, so also private repositories; wikis and Git LFS in imports; Debian, checks over a longer time, large repositories, and alerts through the real ntfy, Discord, Slack or healthchecks.io.
 
 Test it yourself on a throwaway server with [`tests/e2e.sh`](tests/e2e.sh).

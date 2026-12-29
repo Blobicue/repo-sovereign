@@ -1,9 +1,11 @@
 //! ownforge: set up your own code host on one Linux server, with backups that are tested.
 
+mod agent;
 mod backup;
 mod ci;
 mod cloud;
 mod config;
+mod forge;
 mod import;
 mod install;
 mod json;
@@ -40,6 +42,11 @@ Run as root on a fresh Ubuntu or Debian server.
       Copy repositories from GitHub with their issues, pull requests and releases, and check
       the copies. USER here will own them. Copies are private unless --keep-public is given.
       --list only shows what would be copied. Running it again skips what is already here.
+
+  ownforge agent-setup --repos OWNER/REPO[,OWNER/REPO] [--name agent] [--read-only]
+      Make an account for a coding agent that reaches only these repositories and cannot change
+      their default branch, and show how to connect it. --repos is always the full list.
+  ownforge agent-remove [--name agent]    End an agent's access
 
 Checks (CI) on a fresh Ubicloud machine per job, deleted afterwards:
 
@@ -148,6 +155,17 @@ fn go(args: &[String]) -> Res<()> {
             let o = options(rest, &["--from", "--to"], &["--keep-public"])?;
             install::need_root()?;
             import::import_now(&need(&o, "--from")?, &need(&o, "--to")?, get(&o, "--keep-public").is_some())?;
+        }
+        "agent-setup" => {
+            let o = options(rest, &["--repos", "--name"], &["--read-only"])?;
+            let repos = need(&o, "--repos")?;
+            install::need_root()?;
+            agent::setup(&get(&o, "--name").unwrap_or("agent".into()), &repos, get(&o, "--read-only").is_some())?;
+        }
+        "agent-remove" => {
+            let o = options(rest, &["--name"], &[])?;
+            install::need_root()?;
+            agent::remove(&get(&o, "--name").unwrap_or("agent".into()))?;
         }
         "alerts-setup" => {
             let o = options(rest, &["--alert-url-file", "--heartbeat-url-file"], &[])?;
