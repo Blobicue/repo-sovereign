@@ -36,7 +36,10 @@ jobs:
       - run: sudo env HOME=/root tests/stress.sh target/release/repo-sovereign 90
       - name: What went wrong
         if: failure()
-        run: sudo journalctl --no-pager -n 150 -u forgejo -u caddy -u 'repo-sovereign*'
+        run: |
+          sudo ss -ltnp
+          systemctl status --no-pager caddy forgejo fail2ban || true
+          sudo journalctl --no-pager -n 150 -u forgejo -u caddy -u 'repo-sovereign*'
 
   # Installs a real forge on the throwaway runner, attacks it, wipes it and restores it.
   whole-server:
@@ -59,4 +62,7 @@ jobs:
           sudo env GITHUB_TOKEN_FILE="$RUNNER_TEMP/token" HOME=/root tests/e2e.sh target/release/repo-sovereign
       - name: What went wrong
         if: failure()
-        run: sudo journalctl --no-pager -n 150 -u forgejo -u caddy -u 'repo-sovereign*' -t repo-sovereign-import -t repo-sovereign-upgrade
+        run: |
+          sudo ss -ltnp
+          systemctl status --no-pager caddy forgejo fail2ban || true
+          sudo journalctl --no-pager -n 150 -u forgejo -u caddy -u 'repo-sovereign*' -t repo-sovereign-import -t repo-sovereign-upgrade

@@ -217,13 +217,26 @@ pub fn fix_owners() -> Res<()> {
     run(cmd("chown", &["-R", "root:git", "/etc/forgejo"]))
 }
 
+/// Tries twice, because something else can hold a web port for a moment, and says why it failed.
+fn start_caddy() -> Res<()> {
+    if output(cmd("systemctl", &["restart", "caddy"])).is_ok() {
+        return Ok(());
+    }
+    let look = |c| output(c).unwrap_or_else(|e| e);
+    let log = look(cmd("journalctl", &["-u", "caddy", "-n", "8", "-o", "cat", "--no-pager"]));
+    let ports = look(cmd("ss", &["-Hltnp", "( sport = :80 or sport = :443 )"]));
+    println!("Caddy, the web server, did not start. Its last messages:\n{log}\nUsing the web ports now:\n{ports}\nTrying once more.");
+    sleep(Duration::from_secs(5));
+    output(cmd("systemctl", &["restart", "caddy"])).map(|_| ()).map_err(|e| format!("Caddy does not start; the reason is above. {e}"))
+}
+
 fn finish(c: &Config) -> Res<()> {
     step("Starting Forgejo and HTTPS");
     write_units()?;
     write_file(CADDYFILE, 0o644, &config::caddyfile(c))?;
     run(cmd("systemctl", &["enable", "-q", "--now", "forgejo"]))?;
     wait_healthy()?;
-    run(cmd("systemctl", &["restart", "caddy"]))?;
+    start_caddy()?;
     crate::guard::set_up()
 }
 
