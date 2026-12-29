@@ -24,6 +24,20 @@ jobs:
           rustup toolchain install 1.89.0 --profile minimal
           cargo +1.89.0 test --locked
 
+  # Attacks a real forge, and pushes to it while backups run.
+  stress:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo build --release --locked
+      - run: sudo env HOME=/root tests/stress.sh target/release/repo-sovereign 90
+      - name: What went wrong
+        if: failure()
+        run: sudo journalctl --no-pager -n 150 -u forgejo -u caddy -u 'repo-sovereign*'
+
   # Installs a real forge on the throwaway runner, attacks it, wipes it and restores it.
   whole-server:
     strategy:

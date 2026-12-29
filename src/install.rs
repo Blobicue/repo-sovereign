@@ -14,25 +14,42 @@ pub const BIN: &str = "/usr/local/bin/forgejo";
 pub const INI: &str = "/etc/forgejo/app.ini";
 const CADDYFILE: &str = "/etc/caddy/Caddyfile";
 
+// Without a start limit, Forgejo comes back by itself once, for example, the disk has room again.
 const FORGEJO_UNIT: &str = "[Unit]
 Description=Forgejo
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 User=git
 Group=git
 WorkingDirectory=/var/lib/forgejo
 Environment=HOME=/var/lib/forgejo USER=git
+ExecStartPre=-/usr/local/bin/repo-sovereign clear-locks
 ExecStart=/usr/local/bin/forgejo web --config /etc/forgejo/app.ini
 Restart=always
-RestartSec=2
+RestartSec=4
 NoNewPrivileges=true
 PrivateTmp=true
 PrivateDevices=true
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/var/lib/forgejo
+CapabilityBoundingSet=
+LockPersonality=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
 
 [Install]
 WantedBy=multi-user.target
@@ -157,6 +174,15 @@ pub fn copy_self() -> Res<()> {
         put_program(&me.to_string_lossy(), "/usr/local/bin/repo-sovereign")?;
     }
     Ok(())
+}
+
+/// Adds settings that are missing from an older app.ini. True if there were any.
+pub fn update_ini() -> Res<bool> {
+    let old = fs::read_to_string(INI).map_err(|e| format!("could not read {INI}: {e}"))?;
+    let Some(new) = config::app_ini_update(&old) else { return Ok(false) };
+    write_file(INI, 0o640, &new)?;
+    run(cmd("chown", &["root:git", INI]))?;
+    Ok(true)
 }
 
 pub fn forgejo_version() -> Res<String> {
@@ -312,6 +338,7 @@ pub fn restore(repo: &str, password_file: &str, backup_env: Option<String>) -> R
     }
     run(cmd("mv", &["-T", &format!("{}/etc/forgejo", tmp.0), "/etc/forgejo"]))?;
     fix_owners()?;
+    update_ini()?;
     finish(&c)?;
     enable_timers()?;
     println!("\nRestored. Point {} at this server, then open https://{}/", c.domain, c.domain);

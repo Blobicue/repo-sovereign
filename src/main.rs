@@ -9,6 +9,7 @@ mod forge;
 mod import;
 mod install;
 mod json;
+mod locks;
 mod signin;
 mod update;
 mod upgrade;
@@ -153,6 +154,10 @@ fn go(args: &[String]) -> Res<()> {
             let from = need(&o, "--from")?;
             install::need_root()?;
             import::start(&from, get(&o, "--to"), get(&o, "--token-file"), get(&o, "--client-id"), get(&o, "--list").is_some(), get(&o, "--keep-public").is_some())?;
+        }
+        "clear-locks" => {
+            options(rest, &[], &[])?;
+            locks::clear()?;
         }
         "import-now" => {
             let o = options(rest, &["--from", "--to"], &["--keep-public"])?;

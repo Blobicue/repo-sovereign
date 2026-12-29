@@ -146,6 +146,10 @@ INTERNAL_TOKEN = {token}
 [oauth2]
 JWT_SECRET = {jwt}
 
+[git.config]
+; Without this, a power cut during a push can damage the repository.
+core.fsync = all
+
 [actions]
 ; Turned on by: repo-sovereign ci-setup
 ENABLED = false
@@ -161,10 +165,17 @@ LEVEL = Info
     )
 }
 
+/// The same settings for servers whose app.ini is older than they are. None if nothing is missing.
+pub fn app_ini_update(old: &str) -> Option<String> {
+    let has = old.lines().any(|l| l.trim_start().to_lowercase().starts_with("core.fsync"));
+    (!has).then(|| format!("{}\n\n[git.config]\n; Added by an upgrade: without this, a power cut can damage repositories.\ncore.fsync = all\n", old.trim_end()))
+}
+
 pub fn caddyfile(c: &Config) -> String {
-    let tls = if c.local_certs { "\ttls internal\n" } else { "" };
+    // Browsers remember to use only HTTPS. Not with test certificates, which browsers do not trust.
+    let tls = if c.local_certs { "\ttls internal\n" } else { "\theader Strict-Transport-Security max-age=31536000\n" };
     format!(
-        "{}\n{} {{\n{tls}\tencode zstd gzip\n\treverse_proxy 127.0.0.1:3000\n}}\n",
+        "{}\n{} {{\n{tls}\tencode zstd gzip\n\theader X-Content-Type-Options nosniff\n\theader ?Referrer-Policy strict-origin-when-cross-origin\n\treverse_proxy 127.0.0.1:3000\n}}\n",
         crate::MARK, c.domain
     )
 }
@@ -181,6 +192,14 @@ mod tests {
         for bad in ["", "localhost", "a b.com", "Git.example.com", "a.com {", "a.com\nx", "-a.com", "a..com", "a.com/", "https://a.com", "*.a.com"] {
             assert!(check_domain(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn older_settings_are_completed_once() {
+        let new = app_ini_update("[server]\nX = 1\n").unwrap();
+        assert!(new.starts_with("[server]\nX = 1\n\n[git.config]\n") && new.ends_with("core.fsync = all\n"));
+        assert!(app_ini_update(&new).is_none());
+        assert!(app_ini_update("[git.config]\n core.fsync = none\n").is_none(), "the owner's choice stays");
     }
 
     #[test]

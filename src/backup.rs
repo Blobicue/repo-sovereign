@@ -42,13 +42,40 @@ pub fn wait_for_lock() -> Res<File> {
 
 pub fn open_or_create() -> Res<()> {
     let repo = load()?.backup_repo;
-    let Err(why) = output(restic(&repo, &["cat", "config"])?) else {
+    let Err(why) = output(restic(&repo, &["cat", "config", "--no-lock"])?) else {
         return Ok(());
     };
     output(restic(&repo, &["init"])?)
         .map(|_| ())
         .map_err(|e| format!("could not open or create the backup storage.\nOpening: {why}\nCreating: {e}"))
 }
+
+/// After a power cut, a lock can stay in the storage and would stop every later backup. This
+/// removes only locks whose owner is gone: a dead process on this server, or half an hour of silence.
+fn drop_dead_locks(repo: &str) -> Res<()> {
+    let _ = output(restic(repo, &["unlock"])?);
+    Ok(())
+}
+
+fn save(repo: &str, tag: &str) -> Res<Command> {
+    restic(repo, &[
+        "backup", "--tag", tag, "--exclude", &format!("{DATA}/data/tmp"),
+        DATA, "/etc/forgejo", &format!("{ETC}/repo-sovereign.conf"),
+    ])
+}
+
+/// Copies most of the data while people are still working, so that Forgejo is off only for the
+/// rest. This copy is never restored: its files are not from one moment.
+fn save_ahead(repo: &str) -> Res<()> {
+    let o = save(repo, AHEAD)?.output().map_err(|e| format!("could not start restic: {e}"))?;
+    // 3: some files changed or went away meanwhile, which is expected here.
+    if o.status.success() || o.status.code() == Some(3) {
+        return Ok(());
+    }
+    Err(format!("the backup storage did not take the data, so Forgejo was not stopped: {}", String::from_utf8_lossy(&o.stderr).trim()))
+}
+
+const AHEAD: &str = "repo-sovereign-ahead";
 
 /// Starts Forgejo again however the backup ends.
 struct Restart(bool);
@@ -72,11 +99,18 @@ fn stopped_mark() -> String {
 
 /// Turns Forgejo back on if a backup was killed while it was off.
 pub fn recover() -> Res<()> {
+    let half_test = format!("{STATE}/check");
+    if !exists(&stopped_mark()) && !exists(&half_test) {
+        return Ok(());
+    }
+    // A backup or test that is still running cleans up by itself.
+    let Ok(_lock) = lock() else { return Ok(()) };
+    if exists(&half_test) {
+        fs::remove_dir_all(&half_test).map_err(|e| format!("could not remove an interrupted backup test: {e}"))?;
+    }
     if !exists(&stopped_mark()) {
         return Ok(());
     }
-    // A backup that is still running turns it on by itself.
-    let Ok(_lock) = lock() else { return Ok(()) };
     run(cmd("systemctl", &["start", "forgejo"]))?;
     fs::remove_file(stopped_mark()).map_err(|e| e.to_string())?;
     eprintln!("Forgejo was still off after an interrupted backup. It is on again.");
@@ -92,6 +126,10 @@ pub fn backup() -> Res<()> {
 pub fn backup_now(restart: bool) -> Res<()> {
     let c = load()?;
     let was_running = restart && (exists(&stopped_mark()) || output(cmd("systemctl", &["is-active", "forgejo"])).is_ok());
+    drop_dead_locks(&c.backup_repo)?;
+    if was_running {
+        save_ahead(&c.backup_repo)?;
+    }
     {
         // Stopped so that the database and the repositories are from the same moment.
         if was_running {
@@ -99,14 +137,12 @@ pub fn backup_now(restart: bool) -> Res<()> {
         }
         let _restart = Restart(was_running);
         run(cmd("systemctl", &["stop", "forgejo"]))?;
-        run(restic(&c.backup_repo, &[
-            "backup", "--tag", "repo-sovereign", "--exclude", &format!("{DATA}/data/tmp"),
-            DATA, "/etc/forgejo", &format!("{ETC}/repo-sovereign.conf"),
-        ])?)?;
+        run(save(&c.backup_repo, "repo-sovereign")?)?;
     }
     if was_running {
         wait_healthy()?;
     }
+    run(restic(&c.backup_repo, &["forget", "--tag", AHEAD, "--group-by", "tags", "--keep-last", "1"])?)?;
     run(restic(&c.backup_repo, &[
         "forget", "--tag", "repo-sovereign", "--group-by", "tags", "--keep-last", "7", "--keep-daily", "7",
         "--keep-weekly", "5", "--keep-monthly", "12", "--prune",
@@ -121,7 +157,7 @@ pub fn fetch_latest(to: &str) -> Res<()> {
 }
 
 pub fn fetch(repo: &str, to: &str) -> Res<()> {
-    run(restic(repo, &["restore", "latest", "--tag", "repo-sovereign", "--target", to])?)
+    run(restic(repo, &["restore", "latest", "--tag", "repo-sovereign", "--no-lock", "--target", to])?)
 }
 
 /// Restore the latest backup beside the live server and start Forgejo from it.
@@ -163,7 +199,25 @@ pub fn check_now() -> Res<()> {
     result.map(|_| ())
 }
 
+/// Filling the disk with a test would stop the real server.
+fn check_room(repo: &str) -> Res<()> {
+    let text = output(restic(repo, &["stats", "latest", "--tag", "repo-sovereign", "--mode", "restore-size", "--no-lock", "--json"])?)?;
+    let need = crate::json::parse(&text).ok().and_then(|j| j.get("total_size").and_then(|v| v.as_u64())).ok_or("could not read the size of the backup")?;
+    let free = output(cmd("df", &["--output=avail", "-B1", STATE]))?;
+    let free: u64 = free.lines().last().and_then(|l| l.trim().parse().ok()).ok_or("could not read the free disk space")?;
+    enough_room(need, free)
+}
+
+fn enough_room(need: u64, free: u64) -> Res<()> {
+    let want = need + need / 10 + (512 << 20);
+    if free >= want {
+        return Ok(());
+    }
+    Err(format!("not enough free disk space to test the backup: it needs {} MB, and {} MB are free", want >> 20, free >> 20))
+}
+
 fn check_latest(c: &Config) -> Res<usize> {
+    check_room(&c.backup_repo)?;
     let tmp = TempDir::new(&format!("{STATE}/check"))?;
     fetch(&c.backup_repo, &tmp.0)?;
     run(cmd("chown", &["-R", "git:git", &format!("{}{DATA}", tmp.0)]))?;
@@ -196,7 +250,7 @@ pub fn status() -> Res<()> {
     let caddy = output(cmd("systemctl", &["is-active", "caddy"])).is_ok();
     println!("HTTPS:        {}", if caddy { "running" } else { "NOT RUNNING" });
     println!("Backups in:   {}", c.backup_repo);
-    match output(restic(&c.backup_repo, &["snapshots", "--tag", "repo-sovereign", "--group-by", "tags", "--latest", "1", "--compact"])?) {
+    match output(restic(&c.backup_repo, &["snapshots", "--tag", "repo-sovereign", "--group-by", "tags", "--latest", "1", "--compact", "--no-lock"])?) {
         Ok(t) => println!("Last backup:\n{t}"),
         Err(e) => println!("Last backup:  UNKNOWN: {e}"),
     }
@@ -211,4 +265,15 @@ pub fn status() -> Res<()> {
     let problems = crate::watch::problems();
     println!("Problems:     {}", if problems.is_empty() { "none".into() } else { problems.join("\n              ") });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::enough_room;
+
+    #[test]
+    fn a_test_never_fills_the_disk() {
+        assert!(enough_room(0, 600 << 20).is_ok() && enough_room(10 << 30, 12 << 30).is_ok());
+        assert!(enough_room(0, 100 << 20).is_err() && enough_room(10 << 30, 11 << 30).is_err());
+    }
 }

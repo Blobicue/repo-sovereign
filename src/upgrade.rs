@@ -65,6 +65,10 @@ pub fn upgrade() -> Res<()> {
     if from == to {
         install::copy_self()?;
         install::write_units()?;
+        if install::update_ini()? {
+            systemctl(&["restart", "forgejo"])?;
+            install::wait_healthy()?;
+        }
         refresh_checks()?;
         println!("Forgejo {old} is already current. repo-sovereign is now {}.", env!("CARGO_PKG_VERSION"));
         return Ok(());
@@ -89,6 +93,7 @@ pub fn upgrade() -> Res<()> {
     let switched = install::put_forgejo(&new)
         .and_then(|_| install::copy_self())
         .and_then(|_| install::write_units())
+        .and_then(|_| install::update_ini().map(|_| ()))
         .and_then(|_| systemctl(&["start", "forgejo"]))
         .and_then(|_| wait_for_start(600));
     if let Err(why) = switched {
