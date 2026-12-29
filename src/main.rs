@@ -6,7 +6,9 @@ mod cloud;
 mod config;
 mod install;
 mod json;
+mod upgrade;
 mod util;
+mod watch;
 
 use util::Res;
 
@@ -28,7 +30,10 @@ Run as root on a fresh Ubuntu or Debian server.
 
   ownforge backup     Back up now
   ownforge check      Prove that the latest backup can be restored
-  ownforge status     Show what is running and how old the last backup is
+  ownforge status     Show what is running, the last backup and any problems
+  ownforge upgrade    Move to the versions this ownforge knows. Backs up first; undoes itself on failure
+  ownforge alerts-setup [--alert-url-file FILE] [--heartbeat-url-file FILE]
+      Get a message when something is wrong. Asks for the addresses if they are not given.
 
 Checks (CI) on a fresh Ubicloud machine per job, deleted afterwards:
 
@@ -127,12 +132,20 @@ fn go(args: &[String]) -> Res<()> {
                 get(&o, "--token-file"),
             )?;
         }
-        "backup" | "check" | "status" | "ci-stop" | "ci-run" => {
+        "alerts-setup" => {
+            let o = options(rest, &["--alert-url-file", "--heartbeat-url-file"], &[])?;
+            install::need_root()?;
+            watch::setup(get(&o, "--alert-url-file"), get(&o, "--heartbeat-url-file"))?;
+        }
+        "backup" | "check" | "status" | "upgrade" | "upgrade-now" | "watch" | "ci-stop" | "ci-run" => {
             options(rest, &[], &[])?;
             install::need_root()?;
             match command.as_str() {
                 "backup" => backup::backup()?,
                 "check" => backup::check()?,
+                "upgrade" => upgrade::start()?,
+                "upgrade-now" => upgrade::upgrade()?,
+                "watch" => watch::watch()?,
                 "ci-stop" => ci::stop()?,
                 "ci-run" => ci::run_forever()?,
                 _ => backup::status()?,

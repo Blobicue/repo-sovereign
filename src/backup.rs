@@ -21,7 +21,7 @@ fn restic(repo: &str, args: &[&str]) -> Res<Command> {
 }
 
 /// Only one backup or check at a time. The lock ends with the process.
-fn lock() -> Res<File> {
+pub fn lock() -> Res<File> {
     let f = File::create("/run/ownforge.lock").map_err(|e| format!("could not lock: {e}"))?;
     f.try_lock().map_err(|_| "another backup or check is running".to_string())?;
     Ok(f)
@@ -43,19 +43,47 @@ struct Restart(bool);
 impl Drop for Restart {
     fn drop(&mut self) {
         if self.0 {
-            if let Err(e) = run(cmd("systemctl", &["start", "forgejo"])) {
-                eprintln!("ownforge: Forgejo was not started again: {e}");
+            match run(cmd("systemctl", &["start", "forgejo"])) {
+                Ok(()) => drop(fs::remove_file(stopped_mark())),
+                Err(e) => eprintln!("ownforge: Forgejo was not started again: {e}"),
             }
         }
     }
 }
 
+/// This file exists while a backup has Forgejo stopped. If the backup is killed, the file stays,
+/// and shows that Forgejo is off by accident and not because the owner turned it off.
+fn stopped_mark() -> String {
+    format!("{STATE}/stopped-for-backup")
+}
+
+/// Turns Forgejo back on if a backup was killed while it was off.
+pub fn recover() -> Res<()> {
+    if !exists(&stopped_mark()) {
+        return Ok(());
+    }
+    // A backup that is still running turns it on by itself.
+    let Ok(_lock) = lock() else { return Ok(()) };
+    run(cmd("systemctl", &["start", "forgejo"]))?;
+    fs::remove_file(stopped_mark()).map_err(|e| e.to_string())?;
+    eprintln!("Forgejo was still off after an interrupted backup. It is on again.");
+    wait_healthy()
+}
+
 pub fn backup() -> Res<()> {
-    let c = load()?;
     let _lock = lock()?;
-    let was_running = output(cmd("systemctl", &["is-active", "forgejo"])).is_ok();
+    backup_now(true)
+}
+
+/// Needs the lock. With `restart` false, Forgejo is left stopped.
+pub fn backup_now(restart: bool) -> Res<()> {
+    let c = load()?;
+    let was_running = restart && (exists(&stopped_mark()) || output(cmd("systemctl", &["is-active", "forgejo"])).is_ok());
     {
         // Stopped so that the database and the repositories are from the same moment.
+        if was_running {
+            write_file(&stopped_mark(), 0o600, "")?;
+        }
         let _restart = Restart(was_running);
         run(cmd("systemctl", &["stop", "forgejo"]))?;
         run(restic(&c.backup_repo, &[
@@ -70,8 +98,13 @@ pub fn backup() -> Res<()> {
         "forget", "--tag", "ownforge", "--group-by", "tags", "--keep-last", "7", "--keep-daily", "7",
         "--keep-weekly", "5", "--keep-monthly", "12", "--prune",
     ])?)?;
+    write_file(&format!("{STATE}/last-backup"), 0o600, "")?;
     println!("Backup finished.");
     Ok(())
+}
+
+pub fn fetch_latest(to: &str) -> Res<()> {
+    fetch(&load()?.backup_repo, to)
 }
 
 pub fn fetch(repo: &str, to: &str) -> Res<()> {
@@ -99,8 +132,13 @@ done
 "#;
 
 pub fn check() -> Res<()> {
-    let c = load()?;
     let _lock = lock()?;
+    check_now()
+}
+
+/// Needs the lock.
+pub fn check_now() -> Res<()> {
+    let c = load()?;
     let result = check_latest(&c);
     let line = match &result {
         Ok(n) => format!("passed, {n} repositories"),
@@ -140,7 +178,8 @@ fn check_latest(c: &Config) -> Res<usize> {
 pub fn status() -> Res<()> {
     let c = load()?;
     println!("Address:      https://{}/", c.domain);
-    println!("Forgejo:      {}", if healthy() { "running" } else { "NOT RUNNING" });
+    let version = crate::install::forgejo_version().unwrap_or_default();
+    println!("Forgejo:      {version} {}", if healthy() { "running" } else { "NOT RUNNING" });
     let caddy = output(cmd("systemctl", &["is-active", "caddy"])).is_ok();
     println!("HTTPS:        {}", if caddy { "running" } else { "NOT RUNNING" });
     println!("Backups in:   {}", c.backup_repo);
@@ -151,5 +190,9 @@ pub fn status() -> Res<()> {
     let last = fs::read_to_string(format!("{STATE}/last-check")).unwrap_or("never\n".into());
     print!("Last test:    {last}");
     crate::ci::status();
+    let alerts = exists(&format!("{ETC}/alert-url")) || exists(&format!("{ETC}/heartbeat-url"));
+    println!("Alerts:       {}", if alerts { "on" } else { "NOT SET UP. Run: ownforge alerts-setup" });
+    let problems = crate::watch::problems();
+    println!("Problems:     {}", if problems.is_empty() { "none".into() } else { problems.join("\n              ") });
     Ok(())
 }

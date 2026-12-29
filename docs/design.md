@@ -21,7 +21,11 @@ One person can run their own code host, checks included, and get it back after l
 | 3 | Agent access through [repo-gate-mcp](https://github.com/Blobicue/repo-gate-mcp), and import from GitHub | Planned |
 | 4 | Code search, secret scanning, dependency alerts | Planned |
 
-Also needed before 1.0: upgrades that back up first, and an alert when a backup or test fails.
+Upgrades and alerts work. Also needed before 1.0: a notice when a newer ownforge is out.
+
+**Upgrades** take a tested backup, then a second one with Forgejo stopped, and only then replace anything. Going back restores that second backup, because a newer Forgejo changes the database in ways the older one may not accept. The upgrade runs as a systemd service of its own.
+
+**Alerts** come from a timer that looks at results, such as the age of the last backup, so a job that was killed or never ran is noticed too. A server cannot report its own death; the heartbeat is for that.
 
 ## How the backup test works
 

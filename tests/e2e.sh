@@ -35,6 +35,39 @@ if ownforge backup; then fail "wrong password accepted"; fi
 systemctl is-active -q forgejo || fail "Forgejo stayed down"
 cp "$W/pw" /etc/ownforge/backup-password
 
+say "a killed backup does not leave Forgejo off"
+systemctl start --no-block ownforge-backup
+for i in $(seq 200); do [ -e /var/lib/ownforge/stopped-for-backup ] && break; sleep .02; done
+sleep .2; systemctl kill -s KILL ownforge-backup || true; sleep 1
+if systemctl is-active -q forgejo; then fail "the backup was not killed in time"; fi
+systemctl start ownforge-watch; systemctl is-active -q forgejo || fail "Forgejo stayed off"
+
+say "alerts"
+cat >"$W/rx.py" <<'PY'
+import http.server, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(s, *a): pass
+    def do_POST(s):
+        t = s.rfile.read(int(s.headers.get('Content-Length', 0))).decode()
+        open(sys.argv[1], 'a').write(s.path + ' ' + t + '\n')
+        s.send_response(200); s.send_header('Content-Length', '0'); s.end_headers()
+    do_GET = do_POST
+http.server.ThreadingHTTPServer(('127.0.0.1', 28350), H).serve_forever()
+PY
+A="$W/alerts"; python3 "$W/rx.py" "$A" & RX=$!; sleep 1
+echo http://127.0.0.1:28350/alert >"$W/a"; echo http://127.0.0.1:28350/beat >"$W/h"
+ownforge alerts-setup --alert-url-file "$W/a" --heartbeat-url-file "$W/h"
+grep -q 'this is a test' "$A" || fail "no test alert"
+systemctl start ownforge-watch; grep -q 'the last backup failed' "$A" || fail "no alert"
+n=$(wc -l <"$A"); systemctl start ownforge-watch; [ "$(wc -l <"$A")" = "$n" ] || fail "the same alert was sent twice"
+systemctl start ownforge-backup; systemctl start ownforge-watch
+grep -q 'all problems are solved' "$A" || fail "no all-clear"
+tail -1 "$A" | grep -q '^/beat' || fail "no heartbeat"
+kill $RX
+
+say "upgrade"
+"$own" upgrade; systemctl is-active -q forgejo || fail "Forgejo is off after the upgrade"
+
 say "a damaged repository fails the check"
 R=/var/lib/forgejo/repositories/tester/demo.git; cp -a $R "$W/good"
 o=$(find $R/objects -type f -path '*/??/*' | head -1); chmod u+w "$o"; echo junk >"$o"
@@ -42,7 +75,7 @@ ownforge backup; if ownforge check; then fail "damage was not noticed"; fi
 rm -rf $R; mv "$W/good" $R; ownforge backup; ownforge check
 
 say "wipe the forge and restore it"
-systemctl disable -q --now forgejo ownforge-backup.timer ownforge-check.timer
+systemctl disable -q --now forgejo ownforge-backup.timer ownforge-check.timer ownforge-watch.timer
 rm -rf /etc/ownforge /etc/forgejo /var/lib/forgejo /var/lib/ownforge /usr/local/bin/{forgejo,ownforge} /etc/caddy/Caddyfile /etc/systemd/system/{forgejo,ownforge-*}.*
 "$own" restore --backup-repo $REPO --password-file "$W/pw"
 [ "$(api repos/tester/demo/raw/f.txt)" = 'héllo' ] || fail "file is missing"

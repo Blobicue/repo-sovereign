@@ -290,6 +290,10 @@ fn note_problem(text: &str) {
     let _ = write_file(&format!("{STATE}/ci-problem"), 0o600, text);
 }
 
+pub fn current_problem() -> Option<String> {
+    fs::read_to_string(format!("{STATE}/ci-problem")).ok().filter(|t| !t.is_empty())
+}
+
 fn ledger_path() -> String {
     format!("{STATE}/ci-ledger")
 }
@@ -401,7 +405,8 @@ pub fn run_forever() -> Res<()> {
             Err(e) => {
                 if e != last {
                     eprintln!("ownforge: {e}");
-                    note_problem(&e);
+                    // The file keeps its date while the problem lasts.
+                    if last.is_empty() { note_problem(&e); }
                 }
                 last = e;
                 wait = (wait * 2).min(60);
@@ -439,13 +444,13 @@ fn ask(question: &str) -> Res<String> {
 }
 
 /// Asks without showing the answer. systemd's own prompt also puts the terminal right after Ctrl-C.
-fn ask_secret(question: &str) -> Res<String> {
+pub fn ask_secret(question: &str) -> Res<String> {
     let o = Command::new("systemd-ask-password")
         .args(["--timeout=0", question])
         .stdin(Stdio::inherit())
         .stderr(Stdio::inherit())
         .output()
-        .map_err(|e| format!("could not ask for the token: {e}"))?;
+        .map_err(|e| format!("could not ask: {e}"))?;
     if !o.status.success() {
         return Err("cancelled; nothing was changed".into());
     }
@@ -594,8 +599,7 @@ pub fn status() {
         Ok(format!("{n} of {} running; {used} of {} minutes used or reserved today", c.max_machines, c.max_minutes_per_day))
     });
     if on {
-        let problem = fs::read_to_string(format!("{STATE}/ci-problem")).unwrap_or_default();
-        if !problem.is_empty() {
+        if let Some(problem) = current_problem() {
             println!("PROBLEM:      {problem}");
         }
     }

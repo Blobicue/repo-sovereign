@@ -7,7 +7,7 @@ use std::fs;
 use std::thread::sleep;
 use std::time::Duration;
 
-const FORGEJO: &str = "15.0.15"; // long-term support
+pub const FORGEJO: &str = "15.0.15"; // long-term support
 const SHA_AMD64: &str = "aa6bd5f5705836f849205bf9784a57e6beb44320b6ba3f0cb7c6174ca7d64921";
 const SHA_ARM64: &str = "f3b2e1c7a34166289f7f4f487eddb44821e08b49460ce53aac37843be40f044d";
 pub const BIN: &str = "/usr/local/bin/forgejo";
@@ -110,6 +110,17 @@ fn prepare(backup_env: Option<String>) -> Res<()> {
     apt(&["update"])?;
     apt(&["install", "-y", "ca-certificates", "caddy", "curl", "git", "openssh-server", "restic", "sqlite3"])?;
 
+    let new = download_forgejo()?;
+    put_forgejo(&new)?;
+
+    if output(cmd("id", &["-u", "git"])).is_err() {
+        run(cmd("useradd", &["--system", "--user-group", "--home-dir", DATA, "--shell", "/bin/bash", "git"]))?;
+    }
+    copy_self()
+}
+
+/// Downloads Forgejo, checks it, and returns where it is.
+pub fn download_forgejo() -> Res<String> {
     step(&format!("Downloading Forgejo {FORGEJO}"));
     let (arch, sha) = match std::env::consts::ARCH {
         "x86_64" => ("amd64", SHA_AMD64),
@@ -124,29 +135,65 @@ fn prepare(backup_env: Option<String>) -> Res<()> {
         let _ = fs::remove_file(&tmp);
         return Err("the Forgejo download does not match its expected checksum".into());
     }
-    run(cmd("install", &["-m", "755", &tmp, BIN]))?;
-    let _ = fs::remove_file(&tmp);
+    Ok(tmp)
+}
 
-    if output(cmd("id", &["-u", "git"])).is_err() {
-        run(cmd("useradd", &["--system", "--user-group", "--home-dir", DATA, "--shell", "/bin/bash", "git"]))?;
-    }
+/// Puts a program in place through a rename, which also works while the old one is running.
+fn put_program(from: &str, to: &str) -> Res<()> {
+    let new = format!("{to}.new");
+    run(cmd("install", &["-m", "755", from, &new]))?;
+    fs::rename(&new, to).map_err(|e| format!("could not replace {to}: {e}"))
+}
+
+pub fn put_forgejo(download: &str) -> Res<()> {
+    put_program(download, BIN)?;
+    let _ = fs::remove_file(download);
+    Ok(())
+}
+
+pub fn copy_self() -> Res<()> {
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     if me.to_str() != Some("/usr/local/bin/ownforge") {
-        run(cmd("install", &["-m", "755", &me.to_string_lossy(), "/usr/local/bin/ownforge"]))?;
+        put_program(&me.to_string_lossy(), "/usr/local/bin/ownforge")?;
     }
     Ok(())
 }
 
+pub fn forgejo_version() -> Res<String> {
+    let text = output(cmd(BIN, &["--version"]))?;
+    let v = text.split_whitespace().skip_while(|w| *w != "version").nth(1).unwrap_or("");
+    Ok(v.split('+').next().unwrap_or("").to_string())
+}
+
+pub fn units() -> Vec<(&'static str, String)> {
+    vec![
+        ("forgejo.service", FORGEJO_UNIT.to_string()),
+        ("ownforge-backup.service", job_unit("backup", "Back up Forgejo")),
+        ("ownforge-backup.timer", timer_unit("Nightly Forgejo backup", "*-*-* 03:00")),
+        ("ownforge-check.service", job_unit("check", "Test that the Forgejo backup can be restored")),
+        ("ownforge-check.timer", timer_unit("Weekly Forgejo backup test", "Sun *-*-* 04:30")),
+        ("ownforge-watch.service", job_unit("watch", "Look for problems and send alerts")),
+        ("ownforge-watch.timer", "[Unit]\nDescription=Look for problems every 10 minutes\n\n[Timer]\nOnBootSec=5min\nOnUnitInactiveSec=10min\n\n[Install]\nWantedBy=timers.target\n".into()),
+    ]
+}
+
+pub fn write_units() -> Res<()> {
+    for (name, text) in units() {
+        write_file(&format!("/etc/systemd/system/{name}"), 0o644, &text)?;
+    }
+    run(cmd("systemctl", &["daemon-reload"]))
+}
+
+/// The git user may have another number on this server.
+pub fn fix_owners() -> Res<()> {
+    run(cmd("chown", &["-R", "git:git", DATA]))?;
+    run(cmd("chown", &["-R", "root:git", "/etc/forgejo"]))
+}
+
 fn finish(c: &Config) -> Res<()> {
     step("Starting Forgejo and HTTPS");
-    let unit = |n: &str, t: &str| write_file(&format!("/etc/systemd/system/{n}"), 0o644, t);
-    unit("forgejo.service", FORGEJO_UNIT)?;
-    unit("ownforge-backup.service", &job_unit("backup", "Back up Forgejo"))?;
-    unit("ownforge-backup.timer", &timer_unit("Nightly Forgejo backup", "*-*-* 03:00"))?;
-    unit("ownforge-check.service", &job_unit("check", "Test that the Forgejo backup can be restored"))?;
-    unit("ownforge-check.timer", &timer_unit("Weekly Forgejo backup test", "Sun *-*-* 04:30"))?;
+    write_units()?;
     write_file(CADDYFILE, 0o644, &config::caddyfile(c))?;
-    run(cmd("systemctl", &["daemon-reload"]))?;
     run(cmd("systemctl", &["enable", "-q", "--now", "forgejo"]))?;
     wait_healthy()?;
     run(cmd("systemctl", &["restart", "caddy"]))
@@ -157,11 +204,22 @@ pub fn healthy() -> bool {
 }
 
 pub fn wait_healthy() -> Res<()> {
-    for _ in 0..120 {
+    wait_for_start(60)
+}
+
+/// Waits until Forgejo answers. Gives up early if it keeps crashing.
+pub fn wait_for_start(seconds: u64) -> Res<()> {
+    let restarts = || output(cmd("systemctl", &["show", "-P", "NRestarts", "forgejo"])).ok().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+    let before = restarts();
+    for _ in 0..seconds {
         if healthy() {
             return Ok(());
         }
-        sleep(Duration::from_millis(500));
+        let gave_up = output(cmd("systemctl", &["is-failed", "forgejo"])).is_ok();
+        if gave_up || restarts() > before + 4 {
+            return Err("Forgejo keeps stopping. See: journalctl -u forgejo".into());
+        }
+        sleep(Duration::from_secs(1));
     }
     Err("Forgejo did not start. See: journalctl -u forgejo".into())
 }
@@ -222,7 +280,8 @@ pub fn install(c: &Config, admin: &str, email: &str, backup_env: Option<String>)
     }
     println!(
         "\nIMPORTANT: copy {pw} to a safe place off this server.\n\
-         Without it, nobody can open the backups, including you."
+         Without it, nobody can open the backups, including you.\n\n\
+         Next: run `ownforge alerts-setup`, so that you hear about problems."
     );
     tested
 }
@@ -252,12 +311,11 @@ pub fn restore(repo: &str, password_file: &str, backup_env: Option<String>) -> R
         fs::remove_dir("/etc/forgejo").map_err(|e| format!("/etc/forgejo is not empty: {e}"))?;
     }
     run(cmd("mv", &["-T", &format!("{}/etc/forgejo", tmp.0), "/etc/forgejo"]))?;
-    // The git user may have another number on this server.
-    run(cmd("chown", &["-R", "git:git", DATA]))?;
-    run(cmd("chown", &["-R", "root:git", "/etc/forgejo"]))?;
+    fix_owners()?;
     finish(&c)?;
     enable_timers()?;
     println!("\nRestored. Point {} at this server, then open https://{}/", c.domain, c.domain);
+    println!("Alerts and checks are not part of the backup: run alerts-setup and ci-setup again if you used them.");
     println!("If the old server still exists, turn it off: both would back up to the same place.");
     Ok(())
 }

@@ -89,13 +89,34 @@ Limits to know about:
 
 | Command | What it does |
 |---|---|
-| `ownforge status` | Shows what is running, the last backup and the last test |
+| `ownforge status` | Shows what is running, the last backup, the last test and any problems |
 | `ownforge backup` | Backs up now |
 | `ownforge check` | Proves that the latest backup can be restored |
+| `ownforge alerts-setup` | Sends you a message when something is wrong |
+| `ownforge upgrade` | Moves to newer versions |
 
 Forgejo is stopped during a backup, so that the database and repositories match. The first backup takes longest.
 
-ownforge does not send alerts yet. Look at `ownforge status` now and then.
+## Alerts
+
+`sudo ownforge alerts-setup` asks for two addresses. Both are optional, but use both if you can:
+
+- **Alerts:** an [ntfy](https://ntfy.sh) topic, or a Discord or Slack webhook. You get a message when Forgejo or HTTPS is down, a backup or its test fails or is overdue, the disk is almost full, or machines for checks cannot start. You also hear when it is solved, and once a day while it is not.
+- **Heartbeat:** an address from a service such as [healthchecks.io](https://healthchecks.io), called every 10 minutes while all is well. That service warns you when the calls stop. It is the only one of the two that works when the whole server is gone.
+
+Messages contain your domain and the kind of problem, never repository names or error details. Anyone who knows a public ntfy topic can read it, so choose a long random name.
+
+## Upgrades
+
+Get the newer ownforge, then run it on the server:
+
+```sh
+sudo ./ownforge upgrade
+```
+
+It makes a backup and tests it before changing anything. If the new Forgejo does not start, the old version and its data come back by themselves. Your forge is offline for part of the upgrade. A lost connection does not stop it.
+
+Each ownforge release installs one exact Forgejo version, so security fixes reach you only through a new ownforge release. ownforge does not tell you about new releases yet. Updates for Ubuntu or Debian itself, and for Caddy, come from your system.
 
 ## Safe defaults
 
@@ -109,7 +130,8 @@ ownforge does not send alerts yet. Look at `ownforge status` now and then.
 
 - **Tested on local virtual machines:** Ubuntu 24.04 on ARM64, with backups to a local folder and to an S3-compatible server, and checks against a stand-in for Ubicloud.
 - **Tested on Ubicloud:** installing on x64 with a public address and a real certificate, a few small jobs, and `ci-stop`. A small job took about 45 seconds from starting its machine to deleting it.
-- **Not tested yet:** Debian, checks over a longer time, large repositories, and upgrades.
+- **Upgrades tested on local virtual machines:** Forgejo 15.0.14 to 15.0.15 and 15 to 17, a new version that crashes, a failure after the database had changed, and a connection lost halfway.
+- **Not tested yet:** Debian, checks over a longer time, large repositories, and alerts through the real ntfy, Discord, Slack or healthchecks.io.
 
 Test it yourself on a throwaway server with [`tests/e2e.sh`](tests/e2e.sh).
 
