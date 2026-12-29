@@ -11,6 +11,8 @@ use crate::util::*;
 use crate::{ETC, STATE};
 use std::collections::HashMap;
 use std::fs;
+use std::io::{stdin, stdout, BufRead, IsTerminal, Write};
+use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -18,6 +20,7 @@ const RUNNER: &str = "12.13.3";
 const RUNNER_AMD64: &str = "7f3cce915b922e6567272bf706d35c3b9cec6b69ed4d27340ace5cf52abdeefe";
 const RUNNER_ARM64: &str = "b8e844e0743eaa398ac875f3077223f14d07bd9dbe6ff08792bf2fd330ea9111";
 const FORGEJO_API: &str = "http://127.0.0.1:3000/api/v1/admin/actions/runners";
+const UBICLOUD_API: &str = "https://api.ubicloud.com";
 const ACCOUNT: &str = "ownforge-ci";
 
 /// A machine gets this long to take its job.
@@ -399,20 +402,78 @@ ReadWritePaths=/var/lib/ownforge
 WantedBy=multi-user.target
 ";
 
-pub fn setup(options: &[(&str, String)], token_file: &str) -> Res<()> {
+fn ask(question: &str) -> Res<String> {
+    print!("{question}");
+    stdout().flush().map_err(|e| e.to_string())?;
+    let mut line = String::new();
+    stdin().lock().read_line(&mut line).map_err(|e| e.to_string())?;
+    Ok(line.trim().to_string())
+}
+
+/// Asks without showing the answer. systemd's own prompt also puts the terminal right after Ctrl-C.
+fn ask_secret(question: &str) -> Res<String> {
+    let o = Command::new("systemd-ask-password")
+        .args(["--timeout=0", question])
+        .stdin(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|e| format!("could not ask for the token: {e}"))?;
+    if !o.status.success() {
+        return Err("cancelled; nothing was changed".into());
+    }
+    Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
+}
+
+/// Returns a token that Ubicloud accepts, from a file or by walking the user through making one.
+fn get_token(p: &Pairs, file: Option<String>) -> Res<String> {
+    let test = |t: &str| -> Res<()> {
+        let list = read_cloud(p, t)?.list();
+        let n = list.map_err(|e| if e.contains(": 401 ") { "Ubicloud does not accept this token".into() } else { e })?.len();
+        println!("    Ubicloud accepts the token. Machines in this project and location: {n}");
+        Ok(())
+    };
+    if let Some(f) = file {
+        let t = fs::read_to_string(&f).map_err(|e| format!("could not read {f}: {e}"))?.trim().to_string();
+        return test(&t).map(|_| t);
+    }
+    if !stdin().is_terminal() {
+        return Err("--token-file is required when there is no terminal to ask in".into());
+    }
+    println!("\nownforge needs a Ubicloud access token for this project:\n");
+    if p["api"] == UBICLOUD_API {
+        println!("  1. Open https://console.ubicloud.com/project/{}/token", p["project"]);
+    } else {
+        println!("  1. Open the Tokens page of your project");
+    }
+    println!("  2. Click Create Token, and copy the new token");
+    println!("  3. Paste it here. It is not shown, only a dot for each character\n");
+    for left in (0..3).rev() {
+        let t = ask_secret("Token:")?;
+        match test(&t) {
+            Ok(()) => return Ok(t),
+            Err(e) if left > 0 => println!("    That did not work: {e}\n    Try again, or press Ctrl-C to stop."),
+            Err(e) => return Err(e),
+        }
+    }
+    unreachable!("the last try returns")
+}
+
+pub fn setup(options: &[(&str, String)], token_file: Option<String>) -> Res<()> {
     if !exists(&format!("{ETC}/installed")) {
         return Err("run ownforge install first".into());
     }
-    // Keep the forge's name when setting up again, so today's minutes still count.
-    let mut forge = None;
-    if exists(&format!("{ETC}/ci.conf")) {
-        stop()?;
-        forge = Some(load()?.0.forge);
-    }
     let main = parse_pairs(&fs::read_to_string(format!("{ETC}/ownforge.conf")).map_err(|e| e.to_string())?);
     let mut p: Pairs = options.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+    if p["project"].is_empty() && stdin().is_terminal() {
+        println!("Use a Ubicloud project that holds nothing else. Its ID starts with pj and is in the");
+        println!("address of the project's page.\n");
+        p.insert("project".into(), ask("Project ID: ")?);
+    }
     p.insert("domain".into(), main.get("domain").cloned().unwrap_or_default());
     let id = fs::read_to_string("/proc/sys/kernel/random/uuid").map_err(|e| e.to_string())?;
+    // Keep the forge's name when setting up again, so today's minutes still count.
+    let old = fs::read_to_string(format!("{ETC}/ci.conf")).ok().map(|t| parse_pairs(&t));
+    let forge = old.as_ref().and_then(|o| o.get("forge").cloned());
     p.insert("forge".into(), forge.unwrap_or(id[..8].to_string()));
 
     let dir = TempDir::new(&format!("{STATE}/key"))?;
@@ -421,11 +482,19 @@ pub fn setup(options: &[(&str, String)], token_file: &str) -> Res<()> {
     p.insert("public_key".into(), fs::read_to_string(format!("{key}.pub")).map_err(|e| e.to_string())?.trim().into());
     drop(dir);
 
-    let token = fs::read_to_string(token_file).map_err(|e| format!("could not read {token_file}: {e}"))?;
     read_conf(&p)?;
+    word(&p, "project")?;
     println!("==> Checking Ubicloud");
-    let n = read_cloud(&p, token.trim())?.list()?.len();
-    println!("    signed in; {n} machines in this project and location");
+    let token = get_token(&p, token_file)?;
+
+    // Only now is anything changed.
+    if let Some(old) = old {
+        // The old token may have been deleted, which is a good reason to run this again.
+        if ["api", "project", "location"].iter().all(|k| old.get(*k) == p.get(*k)) {
+            write_file(&format!("{ETC}/ci-token"), 0o600, &token)?;
+        }
+        stop().map_err(|e| format!("could not clean up the earlier setup: {e}"))?;
+    }
 
     println!("==> Turning on Actions in Forgejo");
     let ini = fs::read_to_string(INI).map_err(|e| e.to_string())?;
@@ -450,7 +519,7 @@ pub fn setup(options: &[(&str, String)], token_file: &str) -> Res<()> {
     let forgejo = forgejo.lines().last().unwrap_or("").trim();
 
     write_file(&format!("{ETC}/ci-forgejo-token"), 0o600, forgejo)?;
-    write_file(&format!("{ETC}/ci-token"), 0o600, token.trim())?;
+    write_file(&format!("{ETC}/ci-token"), 0o600, &token)?;
     let mut lines: Vec<String> = p.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
     lines.sort();
     write_file(&format!("{ETC}/ci.conf"), 0o600, &lines.concat())?;
@@ -460,7 +529,9 @@ pub fn setup(options: &[(&str, String)], token_file: &str) -> Res<()> {
     println!("\nChecks are on. Use `runs-on: {}` in .forgejo/workflows/*.yml.", p["label"]);
     println!("Repositories made before now need Actions turned on in their settings, under Units.");
     println!("Limits: {} machines at once, {} minutes a day, {} minutes a job.", p["max_machines"], p["max_minutes_per_day"], p["job_minutes"]);
-    println!("Also set a spending cutoff in Ubicloud itself.");
+    println!("\nStill to do in Ubicloud:");
+    println!("  - Set a spending cutoff.");
+    println!("  - A new token can do anything in its project. Restrict it on its own page.");
     Ok(())
 }
 

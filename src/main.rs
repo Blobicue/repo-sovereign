@@ -32,9 +32,10 @@ Run as root on a fresh Ubuntu or Debian server.
 
 Checks (CI) on a fresh Ubicloud machine per job, deleted afterwards:
 
-  ownforge ci-setup --project ID --token-file FILE [--location eu-central-h1]
+  ownforge ci-setup [--project ID] [--token-file FILE] [--location eu-central-h1]
                     [--size standard-2] [--label ubuntu-latest] [--max-machines 2]
                     [--max-minutes-per-day 600] [--job-minutes 60]
+      Asks for the project and token if they are not given.
   ownforge ci-stop    Stop starting machines, and delete the ones that are running
 
 REPO is a restic repository, such as s3:https://HOST/BUCKET. Storage keys go in the
@@ -115,7 +116,7 @@ fn go(args: &[String]) -> Res<()> {
             ci::setup(
                 &[
                     ("api", or("--api", "https://api.ubicloud.com")),
-                    ("project", need(&o, "--project")?),
+                    ("project", get(&o, "--project").unwrap_or_default()),
                     ("location", or("--location", "eu-central-h1")),
                     ("size", or("--size", "standard-2")),
                     ("label", or("--label", "ubuntu-latest")),
@@ -123,7 +124,7 @@ fn go(args: &[String]) -> Res<()> {
                     ("max_minutes_per_day", or("--max-minutes-per-day", "600")),
                     ("job_minutes", or("--job-minutes", "60")),
                 ],
-                &need(&o, "--token-file")?,
+                get(&o, "--token-file"),
             )?;
         }
         "backup" | "check" | "status" | "ci-stop" | "ci-run" => {

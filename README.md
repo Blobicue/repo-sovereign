@@ -55,13 +55,16 @@ Then point your domain at the new server. The server's SSH host key will be new,
 
 ownforge can start a fresh Ubicloud machine for each waiting job and delete it when the job is over.
 
-1. In Ubicloud, create a project **used for nothing else**, and a personal access token for it.
-2. Set a spending cutoff in Ubicloud.
-3. On the server, put the token in a file and run:
+1. In [Ubicloud](https://console.ubicloud.com), create a project **used for nothing else**, and set a spending cutoff.
+2. On the server, run this as root. It shows you where to create an access token, asks for it without showing it, and checks it before changing anything:
 
 ```bash
-ownforge ci-setup --project YOUR_PROJECT_ID --token-file token
+ownforge ci-setup
 ```
+
+A new Ubicloud token can do anything in its project, so restrict it on its own page afterwards. ownforge looks up, creates and deletes machines, which should need only `Vm:view`, `Vm:create` and `Vm:delete`. That list comes from Ubicloud's source code and has not been tried yet.
+
+To replace a token, run `ci-setup` again. For scripts, use `--project` and `--token-file`.
 
 Workflows go in `.forgejo/workflows/` and look like GitHub's, with `runs-on: ubuntu-latest`. Repositories created before this step need Actions turned on in their settings.
 
