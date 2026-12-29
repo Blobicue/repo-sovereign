@@ -6,6 +6,7 @@ mod ci;
 mod cloud;
 mod config;
 mod forge;
+mod guard;
 mod import;
 mod install;
 mod json;

@@ -149,6 +149,14 @@ What it can do: change every branch that is not protected, and make tags. **If A
 
 Messages contain your domain and the kind of problem, never repository names or error details. Anyone who knows a public ntfy topic can read it, so choose a long random name.
 
+## If you are locked out
+
+Ten wrong passwords or tokens within 10 minutes block an address from the website for 15 minutes, and longer each time. SSH keeps working. To lift it at once, run this on the server:
+
+```bash
+sudo fail2ban-client unban YOUR_ADDRESS
+```
+
 ## Upgrades
 
 Get the newer repo-sovereign, then run it on the server:
@@ -161,7 +169,7 @@ It makes a backup and tests it before changing anything. If the new Forgejo does
 
 Each repo-sovereign release installs one exact Forgejo version, so security fixes reach you only through a new repo-sovereign release. `repo-sovereign status` says when one is out, and so does one message if you have set up alerts. For this, your server asks GitHub for the latest release once a day. To stop that: `sudo touch /etc/repo-sovereign/no-update-check`.
 
-Updates for Ubuntu or Debian itself, and for Caddy, come from your system.
+Updates for Ubuntu or Debian itself, and for Caddy and fail2ban, come from your system.
 
 ## Safe defaults
 
@@ -179,8 +187,8 @@ Updates for Ubuntu or Debian itself, and for Caddy, come from your system.
 - **Import tested on local virtual machines:** two small public repositories from GitHub, with issues, a pull request and release files between them; Forgejo killed, the import stopped and the connection lost during a copy; an incomplete copy.
 - **Browser sign-in tested:** one small private repository, picked in the GitHub App.
 - **Agent accounts tested on local virtual machines:** the limits above, attacked with the agent's own token through the API and git; and the printed Linux commands with repo-gate-mcp 0.1.2.
-- **Stress tested on local virtual machines:** 20 people pushing at once, 100 readers, constant pushes during 20 backups in a row, a full disk, and power cuts during pushes and backups. After a power cut, the last push may be missing on the server; push again.
-- **Attacked on local virtual machines:** as an outsider, as a member against another member's private repository, and through SSH. Nothing got through.
+- **Stress tested on local virtual machines:** 20 people pushing at once, 100 readers, constant pushes during 20 backups in a row, a full disk, and power cuts during pushes, new issues and backups. In the last 8 power cuts, nothing that the server had confirmed was lost.
+- **Attacked on local virtual machines:** as an outsider, as a member against another member's private repository, through SSH, and by guessing passwords. Nothing got through.
 - **Not tested yet:** importing issues and pull requests from a private repository, and with a pasted token; wikis and Git LFS in imports; Debian on x64, checks over a longer time, large repositories, and alerts through the real ntfy, Discord, Slack or healthchecks.io.
 
 Test it yourself on a throwaway server with [`tests/e2e.sh`](tests/e2e.sh) and [`tests/stress.sh`](tests/stress.sh). [`tests/power-cuts.sh`](tests/power-cuts.sh) cuts the power of a virtual machine during pushes.

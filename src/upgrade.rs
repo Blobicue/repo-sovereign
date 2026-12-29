@@ -70,6 +70,7 @@ pub fn upgrade() -> Res<()> {
             install::wait_healthy()?;
         }
         refresh_checks()?;
+        crate::guard::set_up()?;
         println!("Forgejo {old} is already current. repo-sovereign is now {}.", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
@@ -109,6 +110,7 @@ pub fn upgrade() -> Res<()> {
     }
     refresh_checks()?;
     println!("Upgraded. Forgejo {FORGEJO} is running.");
+    crate::guard::set_up()?;
     Ok(())
 }
 

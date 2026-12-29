@@ -249,6 +249,10 @@ pub fn status() -> Res<()> {
     println!("Forgejo:      {version} {}", if healthy() { "running" } else { "NOT RUNNING" });
     let caddy = output(cmd("systemctl", &["is-active", "caddy"])).is_ok();
     println!("HTTPS:        {}", if caddy { "running" } else { "NOT RUNNING" });
+    match crate::guard::blocked() {
+        Some(n) => println!("Guessing:     guarded, {n} addresses blocked"),
+        None => println!("Guessing:     NOT GUARDED. See: journalctl -u fail2ban"),
+    }
     println!("Backups in:   {}", c.backup_repo);
     match output(restic(&c.backup_repo, &["snapshots", "--tag", "repo-sovereign", "--group-by", "tags", "--latest", "1", "--compact", "--no-lock"])?) {
         Ok(t) => println!("Last backup:\n{t}"),

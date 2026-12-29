@@ -120,7 +120,7 @@ LFS_JWT_SECRET = {jwt}
 
 [database]
 DB_TYPE = sqlite3
-PATH = {data}/data/forgejo.db
+{SAFE_DATABASE}PATH = {data}/data/forgejo.db
 
 [repository]
 ROOT = {data}/repositories
@@ -165,10 +165,24 @@ LEVEL = Info
     )
 }
 
+/// By default SQLite tells people that a change is saved before it is on the disk, and a power cut
+/// then loses it: a new repository, an issue, a comment. Forgejo has no setting for this, but passes
+/// the journal mode on to SQLite's driver as it is, so a second option can follow it.
+const SAFE_DATABASE: &str = "; The second part makes sure that a change is on the disk before it counts as saved.
+SQLITE_JOURNAL_MODE = WAL&_synchronous=FULL
+";
+
 /// The same settings for servers whose app.ini is older than they are. None if nothing is missing.
 pub fn app_ini_update(old: &str) -> Option<String> {
-    let has = old.lines().any(|l| l.trim_start().to_lowercase().starts_with("core.fsync"));
-    (!has).then(|| format!("{}\n\n[git.config]\n; Added by an upgrade: without this, a power cut can damage repositories.\ncore.fsync = all\n", old.trim_end()))
+    let has = |key: &str| old.lines().any(|l| l.trim_start().to_lowercase().starts_with(key));
+    let mut new = old.trim_end().to_string() + "\n";
+    if !has("sqlite_journal_mode") {
+        new = new.replacen("\nDB_TYPE = sqlite3\n", &format!("\nDB_TYPE = sqlite3\n{SAFE_DATABASE}"), 1);
+    }
+    if !has("core.fsync") {
+        new += "\n[git.config]\n; Added by an upgrade: without this, a power cut can damage repositories.\ncore.fsync = all\n";
+    }
+    (new.trim_end() != old.trim_end()).then_some(new)
 }
 
 pub fn caddyfile(c: &Config) -> String {
@@ -196,10 +210,14 @@ mod tests {
 
     #[test]
     fn older_settings_are_completed_once() {
-        let new = app_ini_update("[server]\nX = 1\n").unwrap();
-        assert!(new.starts_with("[server]\nX = 1\n\n[git.config]\n") && new.ends_with("core.fsync = all\n"));
+        let new = app_ini_update("[database]\nDB_TYPE = sqlite3\nPATH = x\n").unwrap();
+        assert!(new.contains("DB_TYPE = sqlite3\n; The second") && new.contains("\nSQLITE_JOURNAL_MODE = WAL&_synchronous=FULL\nPATH = x\n"));
+        assert!(new.ends_with("[git.config]\n; Added by an upgrade: without this, a power cut can damage repositories.\ncore.fsync = all\n"));
         assert!(app_ini_update(&new).is_none());
-        assert!(app_ini_update("[git.config]\n core.fsync = none\n").is_none(), "the owner's choice stays");
+        let chosen = "[database]\nDB_TYPE = sqlite3\nSQLITE_JOURNAL_MODE = DELETE\n[git.config]\n core.fsync = none\n";
+        assert!(app_ini_update(chosen).is_none(), "the owner's choices stay");
+        let s = Secrets { secret_key: "a".into(), internal_token: "b".into(), jwt: "c".into() };
+        assert!(app_ini_update(&app_ini("git.example.com", &s)).is_none(), "a new server has them all");
     }
 
     #[test]

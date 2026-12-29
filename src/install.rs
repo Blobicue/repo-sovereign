@@ -102,6 +102,13 @@ fn check_server() -> Res<()> {
     Ok(())
 }
 
+pub fn apt(args: &[&str]) -> Res<()> {
+    let mut c = cmd("apt-get", &["-qq", "-o", "DPkg::Lock::Timeout=120"]);
+    c.args(args).env("DEBIAN_FRONTEND", "noninteractive").env("NEEDRESTART_SUSPEND", "1");
+    c.stdout(std::process::Stdio::null());
+    run(c)
+}
+
 fn prepare(backup_env: Option<String>) -> Res<()> {
     // Read this before changing anything, so a mistake in it costs nothing.
     let env = match backup_env {
@@ -117,15 +124,9 @@ fn prepare(backup_env: Option<String>) -> Res<()> {
     write_file(&format!("{ETC}/started"), 0o600, "")?;
     write_file(&format!("{ETC}/backup.env"), 0o600, &env)?;
 
-    step("Installing Caddy, restic, git and SQLite");
-    let apt = |args: &[&str]| {
-        let mut c = cmd("apt-get", &["-qq", "-o", "DPkg::Lock::Timeout=120"]);
-        c.args(args).env("DEBIAN_FRONTEND", "noninteractive");
-        c.stdout(std::process::Stdio::null());
-        run(c)
-    };
+    step("Installing Caddy, restic, git, SQLite and fail2ban");
     apt(&["update"])?;
-    apt(&["install", "-y", "ca-certificates", "caddy", "curl", "git", "openssh-server", "restic", "sqlite3"])?;
+    apt(&["install", "-y", "ca-certificates", "caddy", "curl", "fail2ban", "git", "nftables", "openssh-server", "restic", "sqlite3"])?;
 
     let new = download_forgejo()?;
     put_forgejo(&new)?;
@@ -222,7 +223,8 @@ fn finish(c: &Config) -> Res<()> {
     write_file(CADDYFILE, 0o644, &config::caddyfile(c))?;
     run(cmd("systemctl", &["enable", "-q", "--now", "forgejo"]))?;
     wait_healthy()?;
-    run(cmd("systemctl", &["restart", "caddy"]))
+    run(cmd("systemctl", &["restart", "caddy"]))?;
+    crate::guard::set_up()
 }
 
 pub fn healthy() -> bool {
