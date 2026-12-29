@@ -96,9 +96,13 @@ person() {
     # Refused only during the moment in which a backup has Forgejo stopped.
     if git push -q 2>/dev/null; then ok=$((ok + 1)); else sleep 0.5; fi
   done
-  # The last backup may still have Forgejo stopped.
-  for _ in $(seq 60); do git push -q 2>/dev/null && break; sleep 1; done
-  [ "$(git rev-parse HEAD)" = "$(git ls-remote -q origin main | cut -f1)" ] || return 1
+  # The last backup may still have Forgejo stopped, so both steps get more than one try.
+  local here there=; here=$(git rev-parse HEAD)
+  for _ in $(seq 60); do
+    git push -q 2>/dev/null && there=$(git ls-remote -q origin main 2>/dev/null | cut -f1) && [ "$here" = "$there" ] && break
+    sleep 1
+  done
+  [ "$here" = "$there" ] || { echo "    person $1 has $here, the server has '$there'"; return 1; }
   echo "    person $1: $ok of $i pushes at the first try, all arrived"
 }
 P=(); for r in 1 2 3 4 5 6; do person $r & P+=($!); done
