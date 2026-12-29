@@ -17,7 +17,7 @@ One person can run their own code host, checks included, and get it back after l
 | Step | What | State |
 |---|---|---|
 | 1 | Install, HTTPS, backup, tested restore | Works |
-| 2 | CI: a fresh machine for each job, deleted afterwards | Works with a stand-in; not tried on the real Ubicloud |
+| 2 | CI: a fresh machine for each job, deleted afterwards | Works, also in a short test on Ubicloud |
 | 3 | Agent access through [repo-gate-mcp](https://github.com/Blobicue/repo-gate-mcp), and import from GitHub | Planned |
 | 4 | Code search, secret scanning, dependency alerts | Planned |
 
@@ -38,6 +38,6 @@ Everything needed to clean up is in the machine's name: forge, runner, job, atte
 
 **Cost.** Each machine is written to a ledger before it is created, and counts in full until it is deleted. If the ledger cannot be read, nothing new starts, but clean-up continues. A job whose machine fails three times is given up.
 
-**Untrusted code.** Each job has a machine to itself, with full rights on it. The machine never receives the cloud token or a Forgejo administrator token. Machines in one Ubicloud project may share a private network, which is why the project should be used for nothing else.
+**Untrusted code.** Each job has a machine to itself, with full rights on it. The machine never receives the cloud token or a Forgejo administrator token. Machines in one Ubicloud project can reach each other over a private network, which is why the project should be used for nothing else.
 
 **Another provider** needs three functions: list, create and delete. See `src/cloud.rs`.

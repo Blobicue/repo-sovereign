@@ -4,7 +4,7 @@ Set up your own code host on one Linux server, with HTTPS and backups that are t
 
 ownforge installs [Forgejo](https://forgejo.org), a free code host with repositories, issues, pull requests, releases and packages. It then does the part that is easy to put off: an encrypted backup every night, and a weekly test that restores the latest one and starts Forgejo from it.
 
-> **Early version.** Installing, backing up, restoring and running checks work in tests on local virtual machines. Checks have **not run on the real Ubicloud yet**. Agent access is [planned](docs/design.md). Don't make it the only copy of your code yet.
+> **Early version.** Installing, backing up, restoring and running checks work in tests on local virtual machines. Checks also work on the real Ubicloud, in a short test. Agent access is [planned](docs/design.md). Don't make it the only copy of your code yet.
 
 ## What you need
 
@@ -55,7 +55,7 @@ Then point your domain at the new server. The server's SSH host key will be new,
 
 ownforge can start a fresh Ubicloud machine for each waiting job and delete it when the job is over.
 
-1. In [Ubicloud](https://console.ubicloud.com), create a project **used for nothing else**, and set a spending cutoff.
+1. In [Ubicloud](https://console.ubicloud.com), create a project **used for nothing else**, because machines in one project can reach each other. Add a payment method, and lower the spending cutoff, which may start at $1,000.
 2. On the server, run this as root. It shows you where to create an access token, asks for it without showing it, and checks it before changing anything:
 
 ```bash
@@ -107,8 +107,9 @@ ownforge does not send alerts yet. Look at `ownforge status` now and then.
 
 ## What has been tested
 
-- **Tested:** Ubuntu 24.04 on ARM64, with backups to a local folder and to an S3-compatible server. Checks were tested against a stand-in for the Ubicloud API that starts real virtual machines.
-- **Not tested yet:** the real Ubicloud, Debian, x64, a public domain with real certificates, large repositories, and upgrades.
+- **Tested on local virtual machines:** Ubuntu 24.04 on ARM64, with backups to a local folder and to an S3-compatible server, and checks against a stand-in for Ubicloud.
+- **Tested on Ubicloud:** installing on x64 with a public address and a real certificate, a few small jobs, and `ci-stop`. A small job took about 45 seconds from starting its machine to deleting it.
+- **Not tested yet:** Debian, checks over a longer time, large repositories, and upgrades.
 
 Test it yourself on a throwaway server with [`tests/e2e.sh`](tests/e2e.sh).
 

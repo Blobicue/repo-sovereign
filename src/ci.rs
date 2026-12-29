@@ -285,6 +285,11 @@ impl Forgejo {
     }
 }
 
+/// The latest problem, for `ownforge status`. Empty when the last round went well.
+fn note_problem(text: &str) {
+    let _ = write_file(&format!("{STATE}/ci-problem"), 0o600, text);
+}
+
 fn ledger_path() -> String {
     format!("{STATE}/ci-ledger")
 }
@@ -300,6 +305,14 @@ fn read_ledger(forge: &str) -> Res<Ledger> {
 
 fn save(l: &Ledger, forge: &str) -> Res<()> {
     write_file(&ledger_path(), 0o600, &l.render(forge))
+}
+
+/// The provider answered and said no, for example because of billing. A lost answer or a fault on
+/// its side does not count, because a machine may exist then.
+fn refused(error: &str) -> bool {
+    // The text is "METHOD URL: CODE BODY". Only the code counts, never what the body says.
+    let code = error.split(": ").nth(1).and_then(|p| p.split(' ').next()).unwrap_or("");
+    code.len() == 3 && code.starts_with('4') && code.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn tick(c: &Conf, cloud: &dyn Cloud, f: &Forgejo, missing: &mut HashMap<u64, u64>) -> Res<()> {
@@ -357,7 +370,14 @@ fn tick(c: &Conf, cloud: &dyn Cloud, f: &Forgejo, missing: &mut HashMap<u64, u64
             f.unregister(runner);
             // The request may have worked even though the answer was lost. If this delete fails
             // too, the next round finds the machine with its runner gone and deletes it.
-            let _ = cloud.delete(&name);
+            let deleted = cloud.delete(&name).is_ok();
+            if refused(&e) {
+                // There never was a machine, so it costs no minutes and is not a failed try.
+                ledger.0.retain(|(x, _)| *x != m);
+            } else if deleted {
+                ledger.end(&m, now());
+            }
+            save(&ledger, &c.forge)?;
             return Err(format!("could not start a machine for job {}: {e}", j.id));
         }
         println!("started {name}");
@@ -370,11 +390,19 @@ pub fn run_forever() -> Res<()> {
     let f = Forgejo(fs::read_to_string(format!("{ETC}/ci-forgejo-token")).map_err(|e| e.to_string())?.trim().into());
     let mut missing = HashMap::new();
     let (mut last, mut wait) = (String::new(), 5);
+    note_problem("");
     loop {
         match tick(&c, &cloud, &f, &mut missing) {
-            Ok(()) => { last.clear(); wait = 5; }
+            Ok(()) => {
+                if !last.is_empty() { note_problem(""); }
+                last.clear();
+                wait = 5;
+            }
             Err(e) => {
-                if e != last { eprintln!("ownforge: {e}"); }
+                if e != last {
+                    eprintln!("ownforge: {e}");
+                    note_problem(&e);
+                }
                 last = e;
                 wait = (wait * 2).min(60);
             }
@@ -530,7 +558,8 @@ pub fn setup(options: &[(&str, String)], token_file: Option<String>) -> Res<()> 
     println!("Repositories made before now need Actions turned on in their settings, under Units.");
     println!("Limits: {} machines at once, {} minutes a day, {} minutes a job.", p["max_machines"], p["max_minutes_per_day"], p["job_minutes"]);
     println!("\nStill to do in Ubicloud:");
-    println!("  - Set a spending cutoff.");
+    println!("  - Add a payment method, or no machine can start.");
+    println!("  - Lower the spending cutoff. It may be as high as $1000.");
     println!("  - A new token can do anything in its project. Restrict it on its own page.");
     Ok(())
 }
@@ -564,6 +593,12 @@ pub fn status() {
         let used = read_ledger(&c.forge)?.minutes_today(now(), c.job_minutes);
         Ok(format!("{n} of {} running; {used} of {} minutes used or reserved today", c.max_machines, c.max_minutes_per_day))
     });
+    if on {
+        let problem = fs::read_to_string(format!("{STATE}/ci-problem")).unwrap_or_default();
+        if !problem.is_empty() {
+            println!("PROBLEM:      {problem}");
+        }
+    }
     println!("Machines:     {}", info.unwrap_or_else(|e| format!("UNKNOWN: {e}")));
 }
 
@@ -645,6 +680,14 @@ mod tests {
         assert!(s.len() < 2000, "{}", s.len());
         for bad in ["", "a b", "$(x)", "a;b", "a'b", "a\nb"] {
             assert!(script(&conf(), "u", "t", bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_clear_no_is_a_refusal() {
+        assert!(refused("POST https://x/vm/a: 400 {\"error\": {\"code\": 400}}"));
+        for e in ["POST https://x/vm/a: 500 {\"code\": 400 }", "POST https://x/vm/a: 502 bad: 400 x", "POST https://x: curl: (28) timed out", "POST https://x/vm/a: 200 4", ""] {
+            assert!(!refused(e), "{e}");
         }
     }
 
