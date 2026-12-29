@@ -187,7 +187,7 @@ Updates for Ubuntu or Debian itself, and for Caddy and fail2ban, come from your 
 - **Import tested on local virtual machines:** two small public repositories from GitHub, with issues, a pull request and release files between them; Forgejo killed, the import stopped and the connection lost during a copy; an incomplete copy.
 - **Browser sign-in tested:** one small private repository, picked in the GitHub App.
 - **Agent accounts tested on local virtual machines:** the limits above, attacked with the agent's own token through the API and git; and the printed Linux commands with repo-gate-mcp 0.1.2.
-- **Stress tested on local virtual machines:** 20 people pushing at once, 100 readers, constant pushes during 20 backups in a row, a full disk, and power cuts during pushes, new issues and backups. In the last 8 power cuts, nothing that the server had confirmed was lost.
+- **Stress tested on local virtual machines:** 20 people pushing at once, 100 readers, constant pushes during 20 backups in a row, a full disk, and power cuts during pushes, new issues and backups. After 8 power cuts, no repository or database was damaged and every issue was there. In one of them the last push before the cut was missing on the server; pushing again brings it back.
 - **Attacked on local virtual machines:** as an outsider, as a member against another member's private repository, through SSH, and by guessing passwords. Nothing got through.
 - **Not tested yet:** importing issues and pull requests from a private repository, and with a pasted token; wikis and Git LFS in imports; Debian on x64, checks over a longer time, large repositories, and alerts through the real ntfy, Discord, Slack or healthchecks.io.
 

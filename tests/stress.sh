@@ -62,6 +62,11 @@ say "guessing passwords"
 ip netns add guess; ip link add g0 type veth peer name g1 netns guess; ip addr add 10.99.0.1/24 dev g0; ip link set g0 up
 ip -n guess addr add 10.99.0.2/24 dev g1; ip -n guess link set g1 up
 G=(ip netns exec guess curl -s -m 5 --cacert $CA --resolve $D:443:10.99.0.1)
+for i in $(seq 12); do
+  [ "$(code "${G[@]}" $H/)" = 200 ] && break
+  [ "$i" -lt 12 ] || { ip addr show g0; ip -n guess neigh; nft list ruleset | grep -E 'hook input|drop|reject' | head -20; fail "the test network does not work"; }
+  sleep 1
+done
 for _ in $(seq 15); do want 401 "Git's first request" "${G[@]}" "$H/tester/secret.git/info/refs?service=git-upload-pack"; want 200 "good password" "${G[@]}" -u "tester:$PW" $A/user; done
 sleep 3; want 200 "normal use is not blocked" "${G[@]}" $H/
 guess() { # guess WHAT CURL-ARGUMENTS...
