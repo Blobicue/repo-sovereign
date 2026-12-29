@@ -5,6 +5,7 @@ use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 pub type Res<T> = Result<T, String>;
 
@@ -55,6 +56,24 @@ pub fn output(mut c: Command) -> Res<String> {
         return Err(format!("{n} failed ({}): {}", o.status, err.trim()));
     }
     Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
+}
+
+/// Runs this program again as a service of its own, so that a lost connection cannot stop it halfway.
+pub fn in_service(unit: &str, args: &[&str]) -> Res<()> {
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    println!("This goes on even if you lose the connection. To see it again: journalctl -u {unit}");
+    let mut log = cmd("journalctl", &["-f", "-n", "all", "--since", "now", "-o", "cat", "-t", unit])
+        .spawn()
+        .map_err(|e| format!("could not run journalctl: {e}"))?;
+    std::thread::sleep(Duration::from_millis(500));
+    let mut c = cmd("systemd-run", &["-q", "--collect", "--wait", "--unit", unit, "-p", &format!("SyslogIdentifier={unit}"), &me.to_string_lossy()]);
+    c.args(args);
+    let result = run(c);
+    // Let the last lines arrive.
+    std::thread::sleep(Duration::from_secs(1));
+    let _ = log.kill();
+    let _ = log.wait();
+    result
 }
 
 /// Write a file with exact permissions, replacing any old one in a single step.

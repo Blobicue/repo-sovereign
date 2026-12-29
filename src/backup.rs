@@ -23,8 +23,21 @@ fn restic(repo: &str, args: &[&str]) -> Res<Command> {
 /// Only one backup or check at a time. The lock ends with the process.
 pub fn lock() -> Res<File> {
     let f = File::create("/run/ownforge.lock").map_err(|e| format!("could not lock: {e}"))?;
-    f.try_lock().map_err(|_| "another backup or check is running".to_string())?;
+    f.try_lock().map_err(|_| "another ownforge task is running".to_string())?;
     Ok(f)
+}
+
+/// An import holds the lock while it copies one repository, which can take long.
+pub fn wait_for_lock() -> Res<File> {
+    for i in 0..3 * 3600 / 2 {
+        match lock() {
+            Ok(f) => return Ok(f),
+            Err(_) if i == 0 => println!("Waiting for another ownforge task to finish."),
+            Err(_) => {}
+        }
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    }
+    lock()
 }
 
 pub fn open_or_create() -> Res<()> {
@@ -71,7 +84,7 @@ pub fn recover() -> Res<()> {
 }
 
 pub fn backup() -> Res<()> {
-    let _lock = lock()?;
+    let _lock = wait_for_lock()?;
     backup_now(true)
 }
 
@@ -132,7 +145,7 @@ done
 "#;
 
 pub fn check() -> Res<()> {
-    let _lock = lock()?;
+    let _lock = wait_for_lock()?;
     check_now()
 }
 

@@ -1,6 +1,8 @@
 #!/bin/bash
 # End-to-end test. Run ONLY on a throwaway Ubuntu or Debian server, as root:
 #   tests/e2e.sh PATH_TO_OWNFORGE
+# It imports one public repository, which needs 30 of the 60 requests an hour that GitHub allows
+# without a token.
 # It installs, adds data, damages a repository, then wipes the forge and restores it.
 set -euo pipefail
 own=$(realpath "$1"); D=git.test.example; W=$(mktemp -d); REPO=/srv/ownforge-e2e
@@ -67,6 +69,13 @@ kill $RX
 
 say "upgrade"
 "$own" upgrade; systemctl is-active -q forgejo || fail "Forgejo is off after the upgrade"
+
+say "import from GitHub"
+"$own" import-github --from Blobicue/repo-gate-mcp --to tester | tee "$W/import"
+grep -q 'copied and checked' "$W/import" || fail "the import was not checked"
+[ "$(curl -s -o /dev/null -w '%{http_code}' --cacert $CA https://$D/tester/repo-gate-mcp)" = 404 ] || fail "the import is visible"
+api repos/tester/repo-gate-mcp | grep -q '"has_actions":false' || fail "Actions are on in the import"
+"$own" import-github --from Blobicue/repo-gate-mcp --to tester | grep -q 'already here' || fail "imported twice"
 
 say "a damaged repository fails the check"
 R=/var/lib/forgejo/repositories/tester/demo.git; cp -a $R "$W/good"

@@ -4,6 +4,7 @@ mod backup;
 mod ci;
 mod cloud;
 mod config;
+mod import;
 mod install;
 mod json;
 mod upgrade;
@@ -34,6 +35,11 @@ Run as root on a fresh Ubuntu or Debian server.
   ownforge upgrade    Move to the versions this ownforge knows. Backs up first; undoes itself on failure
   ownforge alerts-setup [--alert-url-file FILE] [--heartbeat-url-file FILE]
       Get a message when something is wrong. Asks for the addresses if they are not given.
+
+  ownforge import-github --from OWNER[/REPO] --to USER [--token-file FILE] [--keep-public] [--list]
+      Copy repositories from GitHub with their issues, pull requests and releases, and check
+      the copies. USER here will own them. Copies are private unless --keep-public is given.
+      --list only shows what would be copied. Running it again skips what is already here.
 
 Checks (CI) on a fresh Ubicloud machine per job, deleted afterwards:
 
@@ -131,6 +137,17 @@ fn go(args: &[String]) -> Res<()> {
                 ],
                 get(&o, "--token-file"),
             )?;
+        }
+        "import-github" => {
+            let o = options(rest, &["--from", "--to", "--token-file"], &["--list", "--keep-public"])?;
+            let from = need(&o, "--from")?;
+            install::need_root()?;
+            import::start(&from, get(&o, "--to"), get(&o, "--token-file"), get(&o, "--list").is_some(), get(&o, "--keep-public").is_some())?;
+        }
+        "import-now" => {
+            let o = options(rest, &["--from", "--to"], &["--keep-public"])?;
+            install::need_root()?;
+            import::import_now(&need(&o, "--from")?, &need(&o, "--to")?, get(&o, "--keep-public").is_some())?;
         }
         "alerts-setup" => {
             let o = options(rest, &["--alert-url-file", "--heartbeat-url-file"], &[])?;

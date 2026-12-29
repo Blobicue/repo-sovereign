@@ -4,7 +4,6 @@ use crate::install::{self, forgejo_version, wait_for_start, BIN, FORGEJO};
 use crate::util::*;
 use crate::{backup, DATA, ETC, STATE};
 use std::fs;
-use std::time::Duration;
 
 const OWN: &str = "/usr/local/bin/ownforge";
 
@@ -49,21 +48,8 @@ fn refresh_checks() -> Res<()> {
     Ok(())
 }
 
-/// Runs the upgrade as a service of its own, so that a lost connection cannot stop it halfway.
 pub fn start() -> Res<()> {
-    const UNIT: &str = "ownforge-upgrade";
-    let me = std::env::current_exe().map_err(|e| e.to_string())?;
-    println!("This goes on even if you lose the connection. To see it again: journalctl -u {UNIT}");
-    let mut log = cmd("journalctl", &["-f", "-n", "all", "--since", "now", "-o", "cat", "-t", UNIT])
-        .spawn()
-        .map_err(|e| format!("could not run journalctl: {e}"))?;
-    std::thread::sleep(Duration::from_millis(500));
-    let result = run(cmd("systemd-run", &["-q", "--collect", "--wait", "--unit", UNIT, "-p", &format!("SyslogIdentifier={UNIT}"), &me.to_string_lossy(), "upgrade-now"]));
-    // Let the last lines arrive.
-    std::thread::sleep(Duration::from_secs(1));
-    let _ = log.kill();
-    let _ = log.wait();
-    result.map_err(|_| "the upgrade did not succeed; the reason is above".into())
+    in_service("ownforge-upgrade", &["upgrade-now"]).map_err(|_| "the upgrade did not succeed; the reason is above".into())
 }
 
 pub fn upgrade() -> Res<()> {

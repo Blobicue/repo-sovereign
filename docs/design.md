@@ -18,7 +18,7 @@ One person can run their own code host, checks included, and get it back after l
 |---|---|---|
 | 1 | Install, HTTPS, backup, tested restore | Works |
 | 2 | CI: a fresh machine for each job, deleted afterwards | Works, also in a short test on Ubicloud |
-| 3 | Agent access through [repo-gate-mcp](https://github.com/Blobicue/repo-gate-mcp), and import from GitHub | Planned |
+| 3 | Agent access through [repo-gate-mcp](https://github.com/Blobicue/repo-gate-mcp), and import from GitHub | Import works; the rest is planned |
 | 4 | Code search, secret scanning, dependency alerts | Planned |
 
 Upgrades and alerts work. Also needed before 1.0: a notice when a newer ownforge is out.

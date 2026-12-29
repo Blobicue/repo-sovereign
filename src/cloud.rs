@@ -16,15 +16,23 @@ pub trait Cloud {
 /// A JSON request through curl. The token goes in on standard input, never on the command line.
 /// Returns `None` for 404.
 pub fn request(method: &str, url: &str, auth: &str, body: Option<&Json>) -> Res<Option<Json>> {
+    request_within(60, method, url, auth, body)
+}
+
+/// The same with a time limit in seconds. An empty `auth` sends none.
+pub fn request_within(seconds: u64, method: &str, url: &str, auth: &str, body: Option<&Json>) -> Res<Option<Json>> {
     let quote = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n");
-    let mut conf = format!("header = \"Authorization: {}\"\n", quote(auth));
+    let mut conf = String::from("header = \"User-Agent: ownforge\"\n");
+    if !auth.is_empty() {
+        conf += &format!("header = \"Authorization: {}\"\n", quote(auth));
+    }
     if let Some(b) = body {
         conf += "header = \"Content-Type: application/json\"\n";
         conf += &format!("data-raw = \"{}\"\n", quote(&b.to_compact_string()));
     }
     let fail = |e: std::io::Error| format!("could not run curl: {e}");
     let mut child = Command::new("curl")
-        .args(["-sS", "-m", "60", "-K", "-", "-X", method, "-w", "\n%{http_code}", url])
+        .args(["-sS", "-m", &seconds.to_string(), "-K", "-", "-X", method, "-w", "\n%{http_code}", url])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

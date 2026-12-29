@@ -97,6 +97,26 @@ Limits to know about:
 
 Forgejo is stopped during a backup, so that the database and repositories match. The first backup takes longest.
 
+## Import from GitHub
+
+```sh
+sudo ownforge import-github --from OWNER --to USER          # everything OWNER has, except forks
+sudo ownforge import-github --from OWNER/REPO --to USER     # one repository
+sudo ownforge import-github --from OWNER --list             # only show what would be copied
+```
+
+`USER` is the account on your forge that will own the copies. It asks for a GitHub token, which private repositories need. A read-only token is enough; the prompt says how to make one. ownforge only reads from GitHub.
+
+- Copied: code, branches, tags, wiki, issues, pull requests, comments, labels, milestones, and releases with their files.
+- Not copied: secrets, webhooks, deploy keys, branch protection, discussions, projects and packages.
+- **Copies are private**, also when the original is public. `--keep-public` keeps public repositories public.
+- **Actions are off in the copies**, so that an old workflow does not publish something or cost money. Read the workflows, then turn Actions on in the repository's settings.
+- Afterwards each copy is compared with GitHub: every branch and tag, and the number of issues, pull requests, releases and release files. Comments are not compared.
+- Without a token, GitHub allows 60 requests an hour. That is enough for one or two small repositories. With one it is 5,000; a large import then pauses and goes on by itself.
+- If it is interrupted, run it again. It skips what is done and repairs what is not.
+
+It is a one-time copy. Later changes on GitHub do not follow.
+
 ## Alerts
 
 `sudo ownforge alerts-setup` asks for two addresses. Both are optional, but use both if you can:
@@ -131,7 +151,8 @@ Each ownforge release installs one exact Forgejo version, so security fixes reac
 - **Tested on local virtual machines:** Ubuntu 24.04 on ARM64, with backups to a local folder and to an S3-compatible server, and checks against a stand-in for Ubicloud.
 - **Tested on Ubicloud:** installing on x64 with a public address and a real certificate, a few small jobs, and `ci-stop`. A small job took about 45 seconds from starting its machine to deleting it.
 - **Upgrades tested on local virtual machines:** Forgejo 15.0.14 to 15.0.15 and 15 to 17, a new version that crashes, a failure after the database had changed, and a connection lost halfway.
-- **Not tested yet:** Debian, checks over a longer time, large repositories, and alerts through the real ntfy, Discord, Slack or healthchecks.io.
+- **Import tested on local virtual machines:** two small public repositories from GitHub, with issues, a pull request and release files between them; Forgejo killed, the import stopped and the connection lost during a copy; an incomplete copy.
+- **Not tested yet:** importing with a token, so also private repositories; wikis and Git LFS in imports; Debian, checks over a longer time, large repositories, and alerts through the real ntfy, Discord, Slack or healthchecks.io.
 
 Test it yourself on a throwaway server with [`tests/e2e.sh`](tests/e2e.sh).
 
