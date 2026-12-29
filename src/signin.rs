@@ -7,9 +7,9 @@ use crate::json::Json;
 use crate::util::Res;
 use std::time::Duration;
 
-/// repo-sovereign's own GitHub App. Both values are public. Empty until the app is registered.
-const CLIENT_ID: &str = "";
-const APP: &str = "";
+/// repo-sovereign's own GitHub App. Both values are public.
+const CLIENT_ID: &str = "Iv23liavlbbawBXSARQQ";
+const APP: &str = "repo-sovereign";
 
 const CODE_URL: &str = "https://github.com/login/device/code";
 const TOKEN_URL: &str = "https://github.com/login/oauth/access_token";

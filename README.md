@@ -105,7 +105,9 @@ sudo repo-sovereign import-github --from OWNER/REPO --to USER     # one reposito
 sudo repo-sovereign import-github --from OWNER --list             # only show what would be copied
 ```
 
-`USER` is the account on your forge that will own the copies. It asks for a GitHub token, which private repositories need. A read-only token is enough; the prompt says how to make one. repo-sovereign only reads from GitHub.
+`USER` is the account on your forge that will own the copies. Press Enter to sign in to GitHub: open github.com/login/device on any device, type the code you are shown, and pick the repositories that may be copied. This uses the GitHub App `repo-sovereign`, which can only read. The access ends after 8 hours; you can remove the app in your GitHub settings before that.
+
+You can also paste a token, use `--token-file`, or go on without either for public repositories. `--client-id` signs in through a GitHub App of your own.
 
 - Copied: code, branches, tags, wiki, issues, pull requests, comments, labels, milestones, and releases with their files.
 - Not copied: secrets, webhooks, deploy keys, branch protection, discussions, projects and packages.
@@ -170,8 +172,9 @@ Each repo-sovereign release installs one exact Forgejo version, so security fixe
 - **Tested on Ubicloud:** installing on x64 with a public address and a real certificate, a few small jobs, and `ci-stop`. A small job took about 45 seconds from starting its machine to deleting it.
 - **Upgrades tested on local virtual machines:** Forgejo 15.0.14 to 15.0.15 and 15 to 17, a new version that crashes, a failure after the database had changed, and a connection lost halfway.
 - **Import tested on local virtual machines:** two small public repositories from GitHub, with issues, a pull request and release files between them; Forgejo killed, the import stopped and the connection lost during a copy; an incomplete copy.
+- **Browser sign-in tested:** one small private repository, picked in the GitHub App.
 - **Agent accounts tested on local virtual machines:** the limits above, attacked with the agent's own token through the API and git; and the printed Linux commands with repo-gate-mcp 0.1.2.
-- **Not tested yet:** importing with a token, so also private repositories; wikis and Git LFS in imports; Debian, checks over a longer time, large repositories, and alerts through the real ntfy, Discord, Slack or healthchecks.io.
+- **Not tested yet:** importing issues and pull requests from a private repository, and with a pasted token; wikis and Git LFS in imports; Debian, checks over a longer time, large repositories, and alerts through the real ntfy, Discord, Slack or healthchecks.io.
 
 Test it yourself on a throwaway server with [`tests/e2e.sh`](tests/e2e.sh).
 
