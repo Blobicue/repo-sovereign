@@ -435,7 +435,7 @@ ReadWritePaths=/var/lib/ownforge
 WantedBy=multi-user.target
 ";
 
-fn ask(question: &str) -> Res<String> {
+pub fn ask(question: &str) -> Res<String> {
     print!("{question}");
     stdout().flush().map_err(|e| e.to_string())?;
     let mut line = String::new();

@@ -9,6 +9,7 @@ mod forge;
 mod import;
 mod install;
 mod json;
+mod signin;
 mod upgrade;
 mod util;
 mod watch;
@@ -41,6 +42,7 @@ Run as root on a fresh Ubuntu or Debian server.
   ownforge import-github --from OWNER[/REPO] --to USER [--token-file FILE] [--keep-public] [--list]
       Copy repositories from GitHub with their issues, pull requests and releases, and check
       the copies. USER here will own them. Copies are private unless --keep-public is given.
+      --client-id ID signs in through your own GitHub App.
       --list only shows what would be copied. Running it again skips what is already here.
 
   ownforge agent-setup --repos OWNER/REPO[,OWNER/REPO] [--name agent] [--read-only]
@@ -146,10 +148,10 @@ fn go(args: &[String]) -> Res<()> {
             )?;
         }
         "import-github" => {
-            let o = options(rest, &["--from", "--to", "--token-file"], &["--list", "--keep-public"])?;
+            let o = options(rest, &["--from", "--to", "--token-file", "--client-id"], &["--list", "--keep-public"])?;
             let from = need(&o, "--from")?;
             install::need_root()?;
-            import::start(&from, get(&o, "--to"), get(&o, "--token-file"), get(&o, "--list").is_some(), get(&o, "--keep-public").is_some())?;
+            import::start(&from, get(&o, "--to"), get(&o, "--token-file"), get(&o, "--client-id"), get(&o, "--list").is_some(), get(&o, "--keep-public").is_some())?;
         }
         "import-now" => {
             let o = options(rest, &["--from", "--to"], &["--keep-public"])?;

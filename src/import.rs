@@ -2,12 +2,12 @@
 //! request. This chooses them, keeps them private, survives interruptions and checks the result.
 //! Nothing here writes to GitHub.
 
-use crate::ci::ask_secret;
+use crate::ci::{ask, ask_secret};
 use crate::cloud::request_within;
 use crate::forge::{count, find_user, plain, sql, Forge};
 use crate::json::Json;
 use crate::util::*;
-use crate::{backup, DATA, ETC, STATE};
+use crate::{backup, signin, DATA, ETC, STATE};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{stdin, IsTerminal};
@@ -327,7 +327,8 @@ fn choose(gh: &GitHub, from: &str) -> Res<Vec<Repo>> {
     if list.is_empty() { Err(format!("there is nothing to copy from {owner}")) } else { Ok(list) }
 }
 
-fn ask_token(file: Option<String>) -> Res<String> {
+fn ask_token(file: Option<String>, client: Option<String>) -> Res<String> {
+    let client = signin::client(client)?;
     let t = match file {
         Some(f) => {
             let t = fs::read_to_string(&f).map_err(|e| format!("could not read {f}: {e}"))?.trim().to_string();
@@ -335,6 +336,15 @@ fn ask_token(file: Option<String>) -> Res<String> {
                 return Err(format!("{f} is empty"));
             }
             t
+        }
+        None if stdin().is_terminal() && client.is_some() => {
+            println!("Private repositories, and more than a few issues, need access to GitHub.\n");
+            match ask("Press Enter to sign in with your browser, or type 'token' to paste a token, or 'none': ")?.as_str() {
+                "" => signin::sign_in(&client.unwrap_or_default())?,
+                "token" => ask_secret("GitHub token:")?,
+                "none" => String::new(),
+                _ => return Err("nothing was copied: press Enter, or type token or none".into()),
+            }
         }
         None if stdin().is_terminal() => {
             println!("A GitHub token is needed for private repositories, and for more than a few issues.");
@@ -353,7 +363,7 @@ fn ask_token(file: Option<String>) -> Res<String> {
     Ok(t)
 }
 
-pub fn start(from: &str, to: Option<String>, token_file: Option<String>, list_only: bool, public: bool) -> Res<()> {
+pub fn start(from: &str, to: Option<String>, token_file: Option<String>, client: Option<String>, list_only: bool, public: bool) -> Res<()> {
     source(from)?;
     if !list_only && !exists(&format!("{ETC}/installed")) {
         return Err("run ownforge install first".into());
@@ -366,7 +376,7 @@ pub fn start(from: &str, to: Option<String>, token_file: Option<String>, list_on
     if output(cmd("systemctl", &["is-active", UNIT])).is_ok() {
         return Err(format!("an import is already running. See: journalctl -fu {UNIT}"));
     }
-    let gh = GitHub(ask_token(token_file)?);
+    let gh = GitHub(ask_token(token_file, client)?);
     let list = choose(&gh, from)?;
     let kb: u64 = list.iter().map(|r| r.kilobytes).sum();
     for r in &list {
