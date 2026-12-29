@@ -6,4 +6,5 @@ Known limits:
 
 - Anyone with root on the server can read everything, including the backup password and storage keys.
 - Those storage keys can also delete backups. Turn on versioning or object lock at your storage provider if it offers them.
+- The server also holds the cloud token for checks, and a Forgejo administrator token that is used to register runners.
 - ownforge does not set up a firewall or install system updates.

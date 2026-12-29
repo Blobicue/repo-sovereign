@@ -1,8 +1,11 @@
 //! ownforge: set up your own code host on one Linux server, with backups that are tested.
 
 mod backup;
+mod ci;
+mod cloud;
 mod config;
 mod install;
+mod json;
 mod util;
 
 use util::Res;
@@ -26,6 +29,13 @@ Run as root on a fresh Ubuntu or Debian server.
   ownforge backup     Back up now
   ownforge check      Prove that the latest backup can be restored
   ownforge status     Show what is running and how old the last backup is
+
+Checks (CI) on a fresh Ubicloud machine per job, deleted afterwards:
+
+  ownforge ci-setup --project ID --token-file FILE [--location eu-central-h1]
+                    [--size standard-2] [--label ubuntu-latest] [--max-machines 2]
+                    [--max-minutes-per-day 600] [--job-minutes 60]
+  ownforge ci-stop    Stop starting machines, and delete the ones that are running
 
 REPO is a restic repository, such as s3:https://HOST/BUCKET. Storage keys go in the
 --backup-env file as NAME=value lines. --local-certs is for testing without a real domain.";
@@ -93,12 +103,37 @@ fn go(args: &[String]) -> Res<()> {
                 get(&o, "--backup-env"),
             )?;
         }
-        "backup" | "check" | "status" => {
+        "ci-setup" => {
+            let o = options(
+                rest,
+                &["--project", "--token-file", "--location", "--size", "--label", "--max-machines",
+                  "--max-minutes-per-day", "--job-minutes", "--api"],
+                &[],
+            )?;
+            install::need_root()?;
+            let or = |k: &str, d: &str| get(&o, k).unwrap_or(d.into());
+            ci::setup(
+                &[
+                    ("api", or("--api", "https://api.ubicloud.com")),
+                    ("project", need(&o, "--project")?),
+                    ("location", or("--location", "eu-central-h1")),
+                    ("size", or("--size", "standard-2")),
+                    ("label", or("--label", "ubuntu-latest")),
+                    ("max_machines", or("--max-machines", "2")),
+                    ("max_minutes_per_day", or("--max-minutes-per-day", "600")),
+                    ("job_minutes", or("--job-minutes", "60")),
+                ],
+                &need(&o, "--token-file")?,
+            )?;
+        }
+        "backup" | "check" | "status" | "ci-stop" | "ci-run" => {
             options(rest, &[], &[])?;
             install::need_root()?;
             match command.as_str() {
                 "backup" => backup::backup()?,
                 "check" => backup::check()?,
+                "ci-stop" => ci::stop()?,
+                "ci-run" => ci::run_forever()?,
                 _ => backup::status()?,
             }
         }

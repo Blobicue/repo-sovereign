@@ -150,5 +150,6 @@ pub fn status() -> Res<()> {
     }
     let last = fs::read_to_string(format!("{STATE}/last-check")).unwrap_or("never\n".into());
     print!("Last test:    {last}");
+    crate::ci::status();
     Ok(())
 }

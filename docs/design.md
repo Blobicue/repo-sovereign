@@ -17,7 +17,7 @@ One person can run their own code host, checks included, and get it back after l
 | Step | What | State |
 |---|---|---|
 | 1 | Install, HTTPS, backup, tested restore | Works |
-| 2 | CI: a fresh machine for each job, deleted afterwards | Planned |
+| 2 | CI: a fresh machine for each job, deleted afterwards | Works with a stand-in; not tried on the real Ubicloud |
 | 3 | Agent access through [repo-gate-mcp](https://github.com/Blobicue/repo-gate-mcp), and import from GitHub | Planned |
 | 4 | Code search, secret scanning, dependency alerts | Planned |
 
@@ -27,9 +27,17 @@ Also needed before 1.0: upgrades that back up first, and an alert when a backup 
 
 `ownforge check` restores the latest backup to a temporary folder, checks the database, and runs `git fsck` on every repository. It then starts Forgejo from the restored files, in a separate view of the disk and with no network. The live server keeps running, and the copy cannot send mail or call webhooks. The test needs enough free disk space for a second copy.
 
-## Step 2 outline
+## How checks work
 
-A dispatcher watches Forgejo for waiting jobs, starts a machine, registers a one-job runner and deletes the machine afterwards. Ubicloud comes first, behind a small interface so other providers can be added.
+`ownforge ci-run` is a small service on the server. Every few seconds it compares Forgejo's list of waiting and running jobs with the list of machines at the cloud provider.
 
-- **Untrusted code:** a job never shares a machine with another job or with Forgejo, and never sees the cloud key.
-- **Cost:** a limit on machines at once and on spending per day, a time limit per job, and a regular clean-up of machines nobody is using.
+- **A waiting job without a machine** gets one, if the limits allow. The machine registers as a one-job runner for exactly that job.
+- **A machine whose job is over, or that has reached its time limit,** is deleted.
+
+Everything needed to clean up is in the machine's name: forge, runner, job, attempt and start time. A crash or restart therefore cannot orphan a machine, and machines with any other name are never touched.
+
+**Cost.** Each machine is written to a ledger before it is created, and counts in full until it is deleted. If the ledger cannot be read, nothing new starts, but clean-up continues. A job whose machine fails three times is given up.
+
+**Untrusted code.** Each job has a machine to itself, with full rights on it. The machine never receives the cloud token or a Forgejo administrator token. Machines in one Ubicloud project may share a private network, which is why the project should be used for nothing else.
+
+**Another provider** needs three functions: list, create and delete. See `src/cloud.rs`.

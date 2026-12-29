@@ -145,7 +145,7 @@ INTERNAL_TOKEN = {token}
 JWT_SECRET = {jwt}
 
 [actions]
-; Off until ownforge can set up a runner.
+; Turned on by: ownforge ci-setup
 ENABLED = false
 
 [log]

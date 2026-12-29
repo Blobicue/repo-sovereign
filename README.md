@@ -4,7 +4,7 @@ Set up your own code host on one Linux server, with HTTPS and backups that are t
 
 ownforge installs [Forgejo](https://forgejo.org), a free code host with repositories, issues, pull requests, releases and packages. It then does the part that is easy to put off: an encrypted backup every night, and a weekly test that restores the latest one and starts Forgejo from it.
 
-> **Early version.** Installing, backing up and restoring work and are tested. CI runners and agent access are [planned](docs/design.md). Don't make it the only copy of your code yet.
+> **Early version.** Installing, backing up, restoring and running checks work in tests on local virtual machines. Checks have **not run on the real Ubicloud yet**. Agent access is [planned](docs/design.md). Don't make it the only copy of your code yet.
 
 ## What you need
 
@@ -12,7 +12,7 @@ ownforge installs [Forgejo](https://forgejo.org), a free code host with reposito
 - A domain name that points to it, with ports 80, 443 and 22 open
 - Storage for backups **with a different provider**, such as an S3 bucket
 
-Any provider works. ownforge does not depend on a particular cloud.
+Any provider works for the server. Running checks needs an [Ubicloud](https://www.ubicloud.com) account.
 
 ## Install
 
@@ -51,6 +51,37 @@ On a fresh server, with the password file you saved:
 
 Then point your domain at the new server. The server's SSH host key will be new, so Git will warn people once. Turn the old server off, because both would back up to the same place.
 
+## Checks (CI)
+
+ownforge can start a fresh Ubicloud machine for each waiting job and delete it when the job is over.
+
+1. In Ubicloud, create a project **used for nothing else**, and a personal access token for it.
+2. Set a spending cutoff in Ubicloud.
+3. On the server, put the token in a file and run:
+
+```bash
+ownforge ci-setup --project YOUR_PROJECT_ID --token-file token
+```
+
+Workflows go in `.forgejo/workflows/` and look like GitHub's, with `runs-on: ubuntu-latest`. Repositories created before this step need Actions turned on in their settings.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--max-machines` | 2 | Machines running at once |
+| `--job-minutes` | 60 | A machine is deleted after this long |
+| `--max-minutes-per-day` | 600 | Total for all machines, counted by UTC day |
+| `--size` | `standard-2` | Ubicloud machine size |
+| `--location` | `eu-central-h1` | Ubicloud region |
+| `--label` | `ubuntu-latest` | The `runs-on` name to answer to |
+
+A running machine counts as its full `--job-minutes` until it ends, so the daily limit is not passed. `ownforge ci-stop` turns checks off and deletes the machines that are running.
+
+Limits to know about:
+
+- Jobs run on Ubuntu 24.04, directly on the machine. There are no Windows or macOS machines.
+- If the server itself is down, nothing deletes the machines that are running. The spending cutoff in Ubicloud is your safety net.
+- After a restore, run `ci-setup` again, and delete any old `of-` machines in Ubicloud. The cloud token is not part of the backup.
+
 ## Other commands
 
 | Command | What it does |
@@ -73,8 +104,8 @@ ownforge does not send alerts yet. Look at `ownforge status` now and then.
 
 ## What has been tested
 
-- **Tested:** Ubuntu 24.04 on ARM64, with backups to a local folder and to an S3-compatible server.
-- **Not tested yet:** Debian, x64, a public domain with real certificates, large repositories, and upgrades.
+- **Tested:** Ubuntu 24.04 on ARM64, with backups to a local folder and to an S3-compatible server. Checks were tested against a stand-in for the Ubicloud API that starts real virtual machines.
+- **Not tested yet:** the real Ubicloud, Debian, x64, a public domain with real certificates, large repositories, and upgrades.
 
 Test it yourself on a throwaway server with [`tests/e2e.sh`](tests/e2e.sh).
 

@@ -10,8 +10,8 @@ use std::time::Duration;
 const FORGEJO: &str = "15.0.15"; // long-term support
 const SHA_AMD64: &str = "aa6bd5f5705836f849205bf9784a57e6beb44320b6ba3f0cb7c6174ca7d64921";
 const SHA_ARM64: &str = "f3b2e1c7a34166289f7f4f487eddb44821e08b49460ce53aac37843be40f044d";
-const BIN: &str = "/usr/local/bin/forgejo";
-const INI: &str = "/etc/forgejo/app.ini";
+pub const BIN: &str = "/usr/local/bin/forgejo";
+pub const INI: &str = "/etc/forgejo/app.ini";
 const CADDYFILE: &str = "/etc/caddy/Caddyfile";
 
 const FORGEJO_UNIT: &str = "[Unit]
