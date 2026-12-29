@@ -1,0 +1,263 @@
+//! Setting up a server, either new or from a backup.
+
+use crate::config::{self, Config, Secrets};
+use crate::util::*;
+use crate::{backup, DATA, ETC, STATE};
+use std::fs;
+use std::thread::sleep;
+use std::time::Duration;
+
+const FORGEJO: &str = "15.0.15"; // long-term support
+const SHA_AMD64: &str = "aa6bd5f5705836f849205bf9784a57e6beb44320b6ba3f0cb7c6174ca7d64921";
+const SHA_ARM64: &str = "f3b2e1c7a34166289f7f4f487eddb44821e08b49460ce53aac37843be40f044d";
+const BIN: &str = "/usr/local/bin/forgejo";
+const INI: &str = "/etc/forgejo/app.ini";
+const CADDYFILE: &str = "/etc/caddy/Caddyfile";
+
+const FORGEJO_UNIT: &str = "[Unit]
+Description=Forgejo
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=git
+Group=git
+WorkingDirectory=/var/lib/forgejo
+Environment=HOME=/var/lib/forgejo USER=git
+ExecStart=/usr/local/bin/forgejo web --config /etc/forgejo/app.ini
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/forgejo
+
+[Install]
+WantedBy=multi-user.target
+";
+
+fn job_unit(what: &str, text: &str) -> String {
+    format!(
+        "[Unit]\nDescription={text}\nAfter=network-online.target\nWants=network-online.target\n\n\
+         [Service]\nType=oneshot\nEnvironment=HOME=/root\nExecStart=/usr/local/bin/ownforge {what}\n"
+    )
+}
+
+fn timer_unit(text: &str, when: &str) -> String {
+    format!(
+        "[Unit]\nDescription={text}\n\n[Timer]\nOnCalendar={when}\nRandomizedDelaySec=20min\n\
+         Persistent=true\n\n[Install]\nWantedBy=timers.target\n"
+    )
+}
+
+pub fn need_root() -> Res<()> {
+    if output(cmd("id", &["-u"]))? == "0" {
+        Ok(())
+    } else {
+        Err("run this as root".into())
+    }
+}
+
+fn step(text: &str) {
+    println!("==> {text}");
+}
+
+/// Refuse anything but a fresh server, so nothing that is already there gets replaced.
+fn check_server() -> Res<()> {
+    need_root()?;
+    let os = fs::read_to_string("/etc/os-release").unwrap_or_default();
+    if !os.lines().any(|l| l == "ID=ubuntu" || l == "ID=debian") {
+        return Err("only Ubuntu and Debian are supported".into());
+    }
+    if exists(&format!("{ETC}/installed")) {
+        return Err("ownforge is already installed here".into());
+    }
+    if !exists(&format!("{ETC}/started")) {
+        // After a failed attempt these are ours, and running the same command again must work.
+        for p in [CADDYFILE, INI, BIN, DATA, "/etc/systemd/system/forgejo.service"] {
+            if exists(p) {
+                return Err(format!("{p} already exists. ownforge needs a fresh server"));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn prepare(backup_env: Option<String>) -> Res<()> {
+    // Read this before changing anything, so a mistake in it costs nothing.
+    let env = match backup_env {
+        Some(p) => {
+            let t = fs::read_to_string(&p).map_err(|e| format!("could not read {p}: {e}"))?;
+            config::parse_env(&t)?;
+            t
+        }
+        None => String::new(),
+    };
+    make_dir(ETC, 0o700)?;
+    make_dir(STATE, 0o711)?;
+    write_file(&format!("{ETC}/started"), 0o600, "")?;
+    write_file(&format!("{ETC}/backup.env"), 0o600, &env)?;
+
+    step("Installing Caddy, restic, git and SQLite");
+    let apt = |args: &[&str]| {
+        let mut c = cmd("apt-get", &["-qq", "-o", "DPkg::Lock::Timeout=120"]);
+        c.args(args).env("DEBIAN_FRONTEND", "noninteractive");
+        c.stdout(std::process::Stdio::null());
+        run(c)
+    };
+    apt(&["update"])?;
+    apt(&["install", "-y", "ca-certificates", "caddy", "curl", "git", "openssh-server", "restic", "sqlite3"])?;
+
+    step(&format!("Downloading Forgejo {FORGEJO}"));
+    let (arch, sha) = match std::env::consts::ARCH {
+        "x86_64" => ("amd64", SHA_AMD64),
+        "aarch64" => ("arm64", SHA_ARM64),
+        a => return Err(format!("{a} processors are not supported")),
+    };
+    let url = format!("https://codeberg.org/forgejo/forgejo/releases/download/v{FORGEJO}/forgejo-{FORGEJO}-linux-{arch}");
+    let tmp = format!("{STATE}/forgejo.download");
+    run(cmd("curl", &["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--retry", "3", "-o", &tmp, &url]))?;
+    let got = output(cmd("sha256sum", &[&tmp]))?;
+    if got.split_whitespace().next() != Some(sha) {
+        let _ = fs::remove_file(&tmp);
+        return Err("the Forgejo download does not match its expected checksum".into());
+    }
+    run(cmd("install", &["-m", "755", &tmp, BIN]))?;
+    let _ = fs::remove_file(&tmp);
+
+    if output(cmd("id", &["-u", "git"])).is_err() {
+        run(cmd("useradd", &["--system", "--user-group", "--home-dir", DATA, "--shell", "/bin/bash", "git"]))?;
+    }
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    if me.to_str() != Some("/usr/local/bin/ownforge") {
+        run(cmd("install", &["-m", "755", &me.to_string_lossy(), "/usr/local/bin/ownforge"]))?;
+    }
+    Ok(())
+}
+
+fn finish(c: &Config) -> Res<()> {
+    step("Starting Forgejo and HTTPS");
+    let unit = |n: &str, t: &str| write_file(&format!("/etc/systemd/system/{n}"), 0o644, t);
+    unit("forgejo.service", FORGEJO_UNIT)?;
+    unit("ownforge-backup.service", &job_unit("backup", "Back up Forgejo"))?;
+    unit("ownforge-backup.timer", &timer_unit("Nightly Forgejo backup", "*-*-* 03:00"))?;
+    unit("ownforge-check.service", &job_unit("check", "Test that the Forgejo backup can be restored"))?;
+    unit("ownforge-check.timer", &timer_unit("Weekly Forgejo backup test", "Sun *-*-* 04:30"))?;
+    write_file(CADDYFILE, 0o644, &config::caddyfile(c))?;
+    run(cmd("systemctl", &["daemon-reload"]))?;
+    run(cmd("systemctl", &["enable", "-q", "--now", "forgejo"]))?;
+    wait_healthy()?;
+    run(cmd("systemctl", &["restart", "caddy"]))
+}
+
+pub fn healthy() -> bool {
+    output(cmd("curl", &["-fsS", "-m", "5", "http://127.0.0.1:3000/api/healthz"])).is_ok()
+}
+
+pub fn wait_healthy() -> Res<()> {
+    for _ in 0..120 {
+        if healthy() {
+            return Ok(());
+        }
+        sleep(Duration::from_millis(500));
+    }
+    Err("Forgejo did not start. See: journalctl -u forgejo".into())
+}
+
+fn enable_timers() -> Res<()> {
+    run(cmd("systemctl", &["enable", "-q", "--now", "ownforge-backup.timer", "ownforge-check.timer"]))?;
+    write_file(&format!("{ETC}/installed"), 0o600, "")
+}
+
+pub fn install(c: &Config, admin: &str, email: &str, backup_env: Option<String>) -> Res<()> {
+    check_server()?;
+    prepare(backup_env)?;
+    write_file(&format!("{ETC}/ownforge.conf"), 0o600, &c.render())?;
+
+    step("Checking the backup storage");
+    let pw = format!("{ETC}/backup-password");
+    if !exists(&pw) {
+        let secret = output(cmd(BIN, &["generate", "secret", "SECRET_KEY"]))?;
+        write_file(&pw, 0o600, &secret)?;
+    }
+    backup::open_or_create()?;
+
+    run(cmd("install", &["-d", "-o", "git", "-g", "git", "-m", "750", DATA]))?;
+    run(cmd("install", &["-d", "-o", "root", "-g", "git", "-m", "750", "/etc/forgejo"]))?;
+    if !exists(INI) {
+        let secret = |k: &str| output(cmd(BIN, &["generate", "secret", k]));
+        let s = Secrets {
+            secret_key: secret("SECRET_KEY")?,
+            internal_token: secret("INTERNAL_TOKEN")?,
+            jwt: secret("JWT_SECRET")?,
+        };
+        write_file(INI, 0o640, &config::app_ini(&c.domain, &s))?;
+        run(cmd("chown", &["root:git", INI]))?;
+    }
+    finish(c)?;
+
+    let users = output(as_git(&[BIN, "--config", INI, "admin", "user", "list"]))?;
+    let mut password = None;
+    if users.lines().count() <= 1 {
+        let out = output(as_git(&[
+            BIN, "--config", INI, "admin", "user", "create", "--admin", "--username", admin,
+            "--email", email, "--random-password", "--must-change-password",
+        ]))?;
+        password = out.lines().find_map(|l| l.strip_prefix("generated random password is '")).map(|p| p.trim_end_matches('\'').to_string());
+        if password.is_none() {
+            return Err("the first account was created, but its password could not be read".into());
+        }
+    }
+
+    step("Making the first backup and testing it");
+    let tested = backup::backup().and_then(|_| backup::check());
+    if tested.is_ok() {
+        enable_timers()?;
+    }
+    println!("\nYour code host: https://{}/", c.domain);
+    if let Some(p) = password {
+        println!("Sign in as {admin} with this one-time password: {p}");
+    }
+    println!(
+        "\nIMPORTANT: copy {pw} to a safe place off this server.\n\
+         Without it, nobody can open the backups, including you."
+    );
+    tested
+}
+
+pub fn restore(repo: &str, password_file: &str, backup_env: Option<String>) -> Res<()> {
+    check_server()?;
+    let pw = fs::read_to_string(password_file).map_err(|e| format!("could not read {password_file}: {e}"))?;
+    if exists(&format!("{DATA}/data")) {
+        return Err(format!("{DATA} already has data in it"));
+    }
+    prepare(backup_env)?;
+    write_file(&format!("{ETC}/backup-password"), 0o600, pw.trim())?;
+
+    step("Fetching the latest backup");
+    let tmp = TempDir::new(&format!("{STATE}/restore"))?;
+    backup::fetch(repo, &tmp.0)?;
+    let text = fs::read_to_string(format!("{}{ETC}/ownforge.conf", tmp.0)).map_err(|e| format!("the backup has no ownforge.conf: {e}"))?;
+    let mut c = Config::parse(&text)?;
+    c.backup_repo = repo.to_string();
+    write_file(&format!("{ETC}/ownforge.conf"), 0o600, &c.render())?;
+
+    if exists(DATA) {
+        fs::remove_dir(DATA).map_err(|e| format!("{DATA} is not empty: {e}"))?;
+    }
+    run(cmd("mv", &["-T", &format!("{}{DATA}", tmp.0), DATA]))?;
+    if exists("/etc/forgejo") {
+        fs::remove_dir("/etc/forgejo").map_err(|e| format!("/etc/forgejo is not empty: {e}"))?;
+    }
+    run(cmd("mv", &["-T", &format!("{}/etc/forgejo", tmp.0), "/etc/forgejo"]))?;
+    // The git user may have another number on this server.
+    run(cmd("chown", &["-R", "git:git", DATA]))?;
+    run(cmd("chown", &["-R", "root:git", "/etc/forgejo"]))?;
+    finish(&c)?;
+    enable_timers()?;
+    println!("\nRestored. Point {} at this server, then open https://{}/", c.domain, c.domain);
+    println!("If the old server still exists, turn it off: both would back up to the same place.");
+    Ok(())
+}

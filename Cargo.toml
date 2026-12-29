@@ -1,0 +1,14 @@
+[package]
+name = "ownforge"
+version = "0.0.1"
+edition = "2021"
+rust-version = "1.89"
+authors = ["Blobicue"]
+license = "Apache-2.0"
+repository = "https://github.com/Blobicue/ownforge"
+readme = "README.md"
+description = "Set up your own code host on a Linux server: Forgejo with HTTPS, encrypted backups and tested restores."
+keywords = ["forgejo", "git", "self-hosted", "backup", "forge"]
+categories = ["command-line-utilities", "development-tools"]
+
+[dependencies]
