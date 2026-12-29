@@ -32,8 +32,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Some of GitHub's machines run a proxy of their own on port 443, which the forge needs.
+      - name: Is port 443 free?
+        id: port
+        run: |
+          if [ -z "$(sudo ss -Hltn 'sport = :443')" ]; then echo "free=yes" >> "$GITHUB_OUTPUT"
+          else echo "::warning::NOT TESTED: port 443 is in use on this machine. Run this job again."; fi
       - run: cargo build --release --locked
-      - run: sudo env HOME=/root tests/stress.sh target/release/repo-sovereign 90
+      - name: Stress and attack test
+        if: steps.port.outputs.free == 'yes'
+        run: sudo env HOME=/root tests/stress.sh target/release/repo-sovereign 90
       - name: What went wrong
         if: failure()
         run: |
@@ -53,8 +61,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Some of GitHub's machines run a proxy of their own on port 443, which the forge needs.
+      - name: Is port 443 free?
+        id: port
+        run: |
+          if [ -z "$(sudo ss -Hltn 'sport = :443')" ]; then echo "free=yes" >> "$GITHUB_OUTPUT"
+          else echo "::warning::NOT TESTED: port 443 is in use on this machine. Run this job again."; fi
       - run: cargo build --release --locked
       - name: End-to-end test
+        if: steps.port.outputs.free == 'yes'
         env:
           TOKEN: ${{ github.token }}
         run: |
